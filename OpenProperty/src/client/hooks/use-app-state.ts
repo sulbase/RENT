@@ -16,6 +16,7 @@ import type {
   NewWorkOrder,
   NewVendor,
 } from "../types";
+import { RENT_AREA_UNIT, RENT_DEFAULT_CURRENCY, RENT_DEFAULT_TIMEZONE } from "../../shared/locale-ec";
 import { clampRentDueDay } from "../../shared/rent-due-day";
 
 export interface AppSettings {
@@ -26,13 +27,14 @@ export interface AppSettings {
   timezone: string;
   language: "es" | "en";
   date_format: "dd/MM/yyyy" | "MM/dd/yyyy" | "yyyy-MM-dd";
-  area_unit: "m2" | "ft2";
+  area_unit: typeof RENT_AREA_UNIT;
   landlord_first_name: string;
   landlord_last_name: string;
   landlord_email: string;
   landlord_government_id: string;
   bank_holder: string;
   bank_name: string;
+  bank_account_type: "" | "ahorros" | "corriente";
   bank_account: string;
   bank_clabe: string;
 }
@@ -41,8 +43,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   default_rent_due_day: 1,
   late_fee_amount: 50,
   late_fee_grace_days: 5,
-  currency: "MXN",
-  timezone: "America/Mexico_City",
+  currency: RENT_DEFAULT_CURRENCY,
+  timezone: RENT_DEFAULT_TIMEZONE,
   language: "es",
   date_format: "dd/MM/yyyy",
   area_unit: "m2",
@@ -52,6 +54,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   landlord_government_id: "",
   bank_holder: "",
   bank_name: "",
+  bank_account_type: "",
   bank_account: "",
   bank_clabe: "",
 };
@@ -66,14 +69,14 @@ export function parseSettings(raw: Record<string, string>): AppSettings {
     raw.date_format === "MM/dd/yyyy" || raw.date_format === "yyyy-MM-dd"
       ? raw.date_format
       : "dd/MM/yyyy";
-  const areaUnit = raw.area_unit === "ft2" ? "ft2" : "m2";
+  const areaUnit = RENT_AREA_UNIT;
   const parsed: AppSettings = {
     default_rent_due_day: clampRentDueDay(
       num("default_rent_due_day", DEFAULT_SETTINGS.default_rent_due_day),
     ),
     late_fee_amount: num("late_fee_amount", DEFAULT_SETTINGS.late_fee_amount),
     late_fee_grace_days: num("late_fee_grace_days", DEFAULT_SETTINGS.late_fee_grace_days),
-    currency: raw.currency || DEFAULT_SETTINGS.currency,
+    currency: RENT_DEFAULT_CURRENCY,
     timezone: raw.timezone || DEFAULT_SETTINGS.timezone,
     language,
     date_format: dateFormat,
@@ -84,6 +87,10 @@ export function parseSettings(raw: Record<string, string>): AppSettings {
     landlord_government_id: raw.landlord_government_id?.trim() ?? "",
     bank_holder: raw.bank_holder?.trim() ?? "",
     bank_name: raw.bank_name?.trim() ?? "",
+    bank_account_type:
+      raw.bank_account_type === "ahorros" || raw.bank_account_type === "corriente"
+        ? raw.bank_account_type
+        : "",
     bank_account: raw.bank_account?.trim() ?? "",
     bank_clabe: raw.bank_clabe?.trim() ?? "",
   };
@@ -100,7 +107,18 @@ export function useAppState() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorRaw] = useState<string | null>(null);
+  const [success, setSuccessRaw] = useState<string | null>(null);
+
+  const setError = useCallback((message: string | null) => {
+    setErrorRaw(message);
+    if (message) setSuccessRaw(null);
+  }, []);
+
+  const setSuccess = useCallback((message: string | null) => {
+    setSuccessRaw(message);
+    if (message) setErrorRaw(null);
+  }, []);
 
   // Lookup loaders ─────────────────────────────────────────────────
 
@@ -317,7 +335,7 @@ export function useAppState() {
   return {
     // data
     properties, vendors, settings,
-    loading, error, setError,
+    loading, error, setError, success, setSuccess,
     // refresh
     refreshLookups,
     // settings

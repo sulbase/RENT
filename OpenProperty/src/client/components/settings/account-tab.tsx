@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ecuadorBankOptions } from "../../../shared/ecuador-banks";
 
 export function AccountTab() {
   const auth = useAuth();
@@ -281,6 +283,7 @@ function BankCard() {
   const canEdit = role === "owner" || role === "manager";
   const [holder, setHolder] = useState(app.settings.bank_holder);
   const [bank, setBank] = useState(app.settings.bank_name);
+  const [accountType, setAccountType] = useState<"" | "ahorros" | "corriente">(app.settings.bank_account_type);
   const [account, setAccount] = useState(app.settings.bank_account);
   const [clabe, setClabe] = useState(app.settings.bank_clabe);
   const [saving, setSaving] = useState(false);
@@ -289,6 +292,7 @@ function BankCard() {
   useEffect(() => {
     setHolder(app.settings.bank_holder);
     setBank(app.settings.bank_name);
+    setAccountType(app.settings.bank_account_type);
     setAccount(app.settings.bank_account);
     setClabe(app.settings.bank_clabe);
   }, [app.settings]);
@@ -300,6 +304,7 @@ function BankCard() {
       await app.updateSettings({
         bank_holder: holder.trim(),
         bank_name: bank.trim(),
+        bank_account_type: accountType,
         bank_account: account.trim(),
         bank_clabe: clabe.trim(),
       });
@@ -324,15 +329,50 @@ function BankCard() {
         </div>
         <div>
           <Label htmlFor="bank-name">Banco</Label>
-          <Input id="bank-name" value={bank} maxLength={120} disabled={!canEdit} onChange={(e) => setBank(e.target.value)} />
+          <Select value={bank || undefined} onValueChange={setBank} disabled={!canEdit}>
+            <SelectTrigger id="bank-name">
+              <SelectValue placeholder="Selecciona un banco" />
+            </SelectTrigger>
+            <SelectContent>
+              {ecuadorBankOptions(bank).map((item) => (
+                <SelectItem key={item} value={item}>
+                  {item}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label htmlFor="bank-account-type">Tipo de cuenta</Label>
+          <Select
+            value={accountType || undefined}
+            onValueChange={(value) => setAccountType(value as "ahorros" | "corriente")}
+            disabled={!canEdit}
+          >
+            <SelectTrigger id="bank-account-type">
+              <SelectValue placeholder="Selecciona tipo" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ahorros">Ahorros</SelectItem>
+              <SelectItem value="corriente">Corriente</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div>
           <Label htmlFor="bank-account">Número de cuenta</Label>
           <Input id="bank-account" value={account} maxLength={32} disabled={!canEdit} onChange={(e) => setAccount(e.target.value)} />
         </div>
         <div>
-          <Label htmlFor="bank-clabe">CLABE</Label>
-          <Input id="bank-clabe" value={clabe} maxLength={32} disabled={!canEdit} onChange={(e) => setClabe(e.target.value)} />
+          <Label htmlFor="bank-clabe">Cédula / RUC</Label>
+          <Input
+            id="bank-clabe"
+            value={clabe}
+            maxLength={13}
+            inputMode="numeric"
+            placeholder="Ej. 1712345678001"
+            disabled={!canEdit}
+            onChange={(e) => setClabe(e.target.value.replace(/\D/g, "").slice(0, 13))}
+          />
         </div>
       </div>
       {canEdit && (

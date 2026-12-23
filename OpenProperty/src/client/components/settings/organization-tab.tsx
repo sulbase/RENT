@@ -7,8 +7,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/hooks/use-auth";
+import { RENT_AREA_UNIT, RENT_DEFAULT_CURRENCY, RENT_DEFAULT_TIMEZONE } from "../../../shared/locale-ec";
 
 const TIMEZONES = [
+  RENT_DEFAULT_TIMEZONE,
   "America/Mexico_City",
   "America/Bogota",
   "America/Lima",
@@ -30,7 +32,7 @@ type OrgProfile = {
   currency: string;
   language: "es" | "en";
   date_format: "dd/MM/yyyy" | "MM/dd/yyyy" | "yyyy-MM-dd";
-  area_unit: "m2" | "ft2";
+  area_unit: typeof RENT_AREA_UNIT;
 };
 
 export function OrganizationTab() {
@@ -39,10 +41,8 @@ export function OrganizationTab() {
   const canEdit = role === "owner" || role === "manager";
   const [name, setName] = useState("");
   const [timezone, setTimezone] = useState(app.settings.timezone);
-  const [currency, setCurrency] = useState(app.settings.currency);
   const [language, setLanguage] = useState(app.settings.language);
   const [dateFormat, setDateFormat] = useState(app.settings.date_format);
-  const [areaUnit, setAreaUnit] = useState(app.settings.area_unit);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -53,10 +53,8 @@ export function OrganizationTab() {
         if (cancelled) return;
         setName(res.organization.name);
         setTimezone(res.organization.timezone);
-        setCurrency(res.organization.currency);
         setLanguage(res.organization.language);
         setDateFormat(res.organization.date_format);
-        setAreaUnit(res.organization.area_unit);
       })
       .catch((err: Error) => app.setError(err.message));
     return () => {
@@ -73,10 +71,10 @@ export function OrganizationTab() {
       const res = await api<{ settings: Record<string, string> }>("PATCH", "/api/settings/organization", {
         name: name.trim(),
         timezone,
-        currency: currency.trim().toUpperCase(),
+        currency: RENT_DEFAULT_CURRENCY,
         language,
         date_format: dateFormat,
-        area_unit: areaUnit,
+        area_unit: RENT_AREA_UNIT,
       });
       app.applySettings(res.settings);
       setNotice("Organización actualizada.");
@@ -91,7 +89,7 @@ export function OrganizationTab() {
     <Card className="p-6">
       <h2 className="mb-1 text-sm font-semibold">Organización</h2>
       <p className="mb-4 text-xs text-muted-foreground">
-        Nombre, zona horaria, moneda, idioma y formato de fecha y área. La organización activa la elige el servidor.
+        RENT Ecuador usa dólares (USD) y metros cuadrados (m²). Elige zona horaria, idioma y formato de fecha.
       </p>
       <div className="grid gap-3 md:grid-cols-2">
         <div className="md:col-span-2">
@@ -111,13 +109,7 @@ export function OrganizationTab() {
         </div>
         <div>
           <Label htmlFor="org-currency">Moneda</Label>
-          <Input
-            id="org-currency"
-            value={currency}
-            maxLength={3}
-            onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-            disabled={!canEdit}
-          />
+          <Input id="org-currency" value={RENT_DEFAULT_CURRENCY} disabled readOnly className="bg-muted/40" />
         </div>
         <div>
           <Label>Idioma</Label>
@@ -145,14 +137,8 @@ export function OrganizationTab() {
           </Select>
         </div>
         <div>
-          <Label>Área</Label>
-          <Select value={areaUnit} onValueChange={(v) => setAreaUnit(v as "m2" | "ft2")} disabled={!canEdit}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="m2">Metros cuadrados (m²)</SelectItem>
-              <SelectItem value="ft2">Pies cuadrados (ft²)</SelectItem>
-            </SelectContent>
-          </Select>
+          <Label htmlFor="org-area">Área</Label>
+          <Input id="org-area" value="Metros cuadrados (m²)" disabled readOnly className="bg-muted/40" />
         </div>
       </div>
       {canEdit && (

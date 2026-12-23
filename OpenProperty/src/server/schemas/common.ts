@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RENT_AREA_UNIT, RENT_DEFAULT_CURRENCY } from "../../shared/locale-ec";
 
 export const periodSchema = z.string().regex(/^\d{4}-\d{2}$/, "period must be YYYY-MM");
 
@@ -25,6 +26,7 @@ export const settingsPatchSchema = z
     landlord_government_id: settingValue.optional(),
     bank_holder: settingValue.optional(),
     bank_name: settingValue.optional(),
+    bank_account_type: settingValue.optional(),
     bank_account: settingValue.optional(),
     bank_clabe: settingValue.optional(),
   })
@@ -34,10 +36,10 @@ export const organizationPatchSchema = z
   .object({
     name: z.string().trim().min(1).max(120).optional(),
     timezone: z.string().trim().min(1).max(64).optional(),
-    currency: z.string().trim().min(3).max(3).optional(),
+    currency: z.literal(RENT_DEFAULT_CURRENCY).optional(),
     language: z.enum(["es", "en"]).optional(),
     date_format: z.enum(["dd/MM/yyyy", "MM/dd/yyyy", "yyyy-MM-dd"]).optional(),
-    area_unit: z.enum(["m2", "ft2"]).optional(),
+    area_unit: z.literal(RENT_AREA_UNIT).optional(),
   })
   .strict()
   .refine((value) => Object.values(value).some((v) => v !== undefined), {

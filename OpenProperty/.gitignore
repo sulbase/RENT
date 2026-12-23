@@ -9,3 +9,9 @@ dist
 .env.*
 !.env.example
 !.env.local.example
+!.env.op
+.dev.vars.*
+!.dev.vars.op
+scripts/_ec-cantons-raw.json
+public/pwa-*.png
+public/apple-touch-icon.png

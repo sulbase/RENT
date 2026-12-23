@@ -1,4 +1,5 @@
 import type { Sql } from "../db";
+import { hasAuthUsersSchema } from "./supabase-auth-schema";
 
 /**
  * After email confirm, Supabase may issue a new auth.users id for the same email.
@@ -11,6 +12,7 @@ export async function reconcileMembershipsByEmail(
 ): Promise<number> {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return 0;
+  if (!(await hasAuthUsersSchema(sql))) return 0;
 
   const rows = await sql.unsafe<{ n: number }[]>(
     `

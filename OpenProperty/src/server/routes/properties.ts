@@ -3,19 +3,52 @@ import type { Hono } from "hono";
 import type { AppEnv } from "../env";
 import { collectCascadeKeys, deleteR2Keys } from "../documents/storage";
 import { buildUpdate, get, normalizeRow, normalizeRows, orgId, query, run, uuidParam } from "../pg";
+import { assertCanAddProperty } from "../org-limit";
 import { parseJson } from "../validation";
+import { isEcuadorCity, isEcuadorProvince } from "../../shared/ecuador-locations";
+import {
+  PROPERTY_ADDRESS_MAX,
+  PROPERTY_CITY_MAX,
+  PROPERTY_NAME_MAX,
+  PROPERTY_NOTES_MAX,
+  PROPERTY_STATE_MAX,
+  PROPERTY_ZIP_MAX,
+} from "../../shared/property-fields";
+import { isValidPropertyYear, PROPERTY_TYPES } from "../../shared/property-types";
+
+const TEXT_TOO_LONG = "Texto demasiado largo";
+
+function validateEcuadorLocation(
+  state: string | null | undefined,
+  city: string | null | undefined,
+) {
+  const province = state?.trim() ?? "";
+  const cityName = city?.trim() ?? "";
+  if (cityName && !province) return "Elige primero la provincia";
+  if (province && isEcuadorProvince(province) && cityName && !isEcuadorCity(province, cityName)) {
+    return "Ciudad no válida para la provincia";
+  }
+  return null;
+}
 
 export function mountPropertiesRoutes(app: Hono<AppEnv>) {
   const PropertyInput = z.object({
-    name: z.string().min(1),
-    type: z.enum(["single_family", "multi_family", "condo", "townhouse", "commercial"]).optional(),
-    address: z.string().optional().nullable(),
-    city: z.string().optional().nullable(),
-    state: z.string().optional().nullable(),
-    zip: z.string().optional().nullable(),
-    year_built: z.number().int().optional().nullable(),
-    notes: z.string().optional().nullable(),
-    color: z.string().optional(),
+    name: z.string().trim().min(1).max(PROPERTY_NAME_MAX, TEXT_TOO_LONG),
+    type: z.enum(PROPERTY_TYPES).optional(),
+    address: z.string().max(PROPERTY_ADDRESS_MAX, TEXT_TOO_LONG).optional().nullable(),
+    city: z.string().max(PROPERTY_CITY_MAX, TEXT_TOO_LONG).optional().nullable(),
+    state: z.string().max(PROPERTY_STATE_MAX, TEXT_TOO_LONG).optional().nullable(),
+    zip: z.string().max(PROPERTY_ZIP_MAX, TEXT_TOO_LONG).optional().nullable(),
+    year_built: z
+      .number()
+      .int()
+      .optional()
+      .nullable()
+      .refine((y) => y === null || y === undefined || isValidPropertyYear(y), {
+        message: "Año de construcción no válido",
+      }),
+    notes: z.string().max(PROPERTY_NOTES_MAX, TEXT_TOO_LONG).optional().nullable(),
+    color: z.string().max(40).optional(),
   });
 
   app.get("/api/properties", async (c) => {
@@ -47,7 +80,11 @@ export function mountPropertiesRoutes(app: Hono<AppEnv>) {
     const parsed = await parseJson(c, PropertyInput);
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const d = parsed.data;
+    const locError = validateEcuadorLocation(d.state, d.city);
+    if (locError) return c.json({ error: locError }, 400);
     const o = orgId(c);
+    const limitError = await assertCanAddProperty(c, o);
+    if (limitError) return c.json({ error: limitError }, 403);
     const row = await get(
       c,
       `INSERT INTO properties (organization_id, name, type, address, city, state, zip, year_built, notes, color)
@@ -73,9 +110,24 @@ export function mountPropertiesRoutes(app: Hono<AppEnv>) {
     if (!id) return c.json({ error: "Invalid ID" }, 400);
     const parsed = await parseJson(c, PropertyInput.partial());
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-    const { sets, params, next } = buildUpdate(parsed.data);
-    if (!sets.length) return c.json({ error: "No fields" }, 400);
     const o = orgId(c);
+    const d = parsed.data;
+    if (d.state !== undefined || d.city !== undefined) {
+      const existing = await get(
+        c,
+        "SELECT state, city FROM properties WHERE id = $1 AND organization_id = $2",
+        [id, o],
+      );
+      if (!existing) return c.json({ error: "Not found" }, 404);
+      const row = existing as { state: string | null; city: string | null };
+      const locError = validateEcuadorLocation(
+        d.state !== undefined ? d.state : row.state,
+        d.city !== undefined ? d.city : row.city,
+      );
+      if (locError) return c.json({ error: locError }, 400);
+    }
+    const { sets, params, next } = buildUpdate(d);
+    if (!sets.length) return c.json({ error: "No fields" }, 400);
     params.push(id, o);
     const r = await run(
       c,

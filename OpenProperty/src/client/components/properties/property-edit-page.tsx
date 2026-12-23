@@ -33,7 +33,9 @@ export function PropertyEditPage({ id, navigate }: { id: string; navigate: (to: 
 
   async function submit() {
     const saved = await save();
-    if (saved) navigate(`/properties/${id}`);
+    if (!saved) return;
+    app.setSuccess(`Cambios guardados en «${saved.name}»`);
+    navigate(`/properties/${id}`);
   }
 
   async function remove() {

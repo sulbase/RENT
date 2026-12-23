@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { api } from "@/api";
 import { useApp } from "@/context";
 import { useAuth } from "@/hooks/use-auth";
-import { displayToSqft, getFormatPrefs, sqftToDisplay } from "@/lib/format-prefs";
+import { parseAreaM2Input } from "@/lib/format-prefs";
 import { Button } from "@/components/ui/button";
 import { ConfirmDelete } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
@@ -52,7 +52,7 @@ export function UnitEditPage({
   const [name, setName] = useState("");
   const [bedrooms, setBedrooms] = useState("1");
   const [bathrooms, setBathrooms] = useState("1");
-  const [sqft, setSqft] = useState("");
+  const [areaM2, setAreaM2] = useState("");
   const [marketRent, setMarketRent] = useState("0");
   const [status, setStatus] = useState<UnitStatus>("vacant");
   const [floor, setFloor] = useState("");
@@ -86,13 +86,13 @@ export function UnitEditPage({
         setName(u?.name ?? "");
         setBedrooms(String(u?.bedrooms ?? 1));
         setBathrooms(String(u?.bathrooms ?? 1));
-        setSqft(u?.sqft ? String(sqftToDisplay(u.sqft, getFormatPrefs().areaUnit)) : "");
+        setAreaM2(u?.sqft != null ? String(u.sqft) : "");
         setMarketRent((u?.market_rent ?? 0).toFixed(2));
         setStatus(u?.status ?? "vacant");
         setFloor(u?.floor == null ? "" : String(u.floor));
         setUnitType(u?.unit_type ?? "departamento");
         setFurnished(u?.furnished ?? false);
-        setAliquotPrice(String(u?.aliquot_price ?? 0));
+        setAliquotPrice((u?.aliquot_price ?? 0).toFixed(2));
         setNotes(u?.notes ?? "");
       } catch (err) {
         if (!cancelled) {
@@ -123,7 +123,7 @@ export function UnitEditPage({
         name: name.trim(),
         bedrooms: Number.parseFloat(bedrooms) || 0,
         bathrooms: Number.parseFloat(bathrooms) || 0,
-        sqft: sqft ? displayToSqft(Number.parseFloat(sqft), getFormatPrefs().areaUnit) : null,
+        sqft: areaM2.trim() ? parseAreaM2Input(Number.parseFloat(areaM2)) || null : null,
         market_rent: Number.parseFloat(marketRent) || 0,
         ...(heldByLease || status === "occupied" ? {} : { status }),
         floor: floorValue,
@@ -250,8 +250,15 @@ export function UnitEditPage({
                   />
                 </div>
                 <div>
-                  <Label htmlFor="unit-sqft">{getFormatPrefs().areaUnit === "m2" ? "m²" : "ft²"}</Label>
-                  <Input id="unit-sqft" type="number" step="0.1" value={sqft} onChange={(e) => setSqft(e.target.value)} />
+                  <Label htmlFor="unit-area">m²</Label>
+                  <Input
+                    id="unit-area"
+                    type="number"
+                    step="1"
+                    min={1}
+                    value={areaM2}
+                    onChange={(e) => setAreaM2(e.target.value)}
+                  />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -270,12 +277,11 @@ export function UnitEditPage({
                 </div>
                 <div>
                   <Label htmlFor="unit-aliquot">Precio alícuota</Label>
-                  <Input
+                  <MoneyInput
                     id="unit-aliquot"
-                    type="number"
-                    min={0}
                     value={aliquotPrice}
-                    onChange={(e) => setAliquotPrice(e.target.value)}
+                    currency={app.settings.currency}
+                    onChange={setAliquotPrice}
                   />
                 </div>
               </div>

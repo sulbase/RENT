@@ -43,7 +43,7 @@ export function LandingPage() {
           <ul>
             <li>Registrar propiedades y unidades, con superficies en metros cuadrados.</li>
             <li>Llevar el directorio de inquilinos y los contratos de arrendamiento.</li>
-            <li>Enviar un contrato a firma electrónica y archivar el PDF firmado.</li>
+            <li>Subir y archivar el contrato de arrendamiento firmado en PDF (escaneado o firmado con FirmaEC).</li>
             <li>Generar cargos de renta, registrar pagos y ver lo vencido.</li>
             <li>Abrir órdenes de trabajo y darles seguimiento.</li>
             <li>Guardar escrituras, fotos, certificados y facturas de cada inmueble.</li>

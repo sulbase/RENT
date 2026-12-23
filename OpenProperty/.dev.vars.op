@@ -1,0 +1,4 @@
+# `op inject -i .dev.vars.op -o .dev.vars` (como tecnoquito)
+DATABASE_URL={{ op://RENT/6vlomzo6ia4puce5kdh26jahia/DATABASE_POOLED_URL }}
+CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE={{ op://RENT/6vlomzo6ia4puce5kdh26jahia/DATABASE_POOLED_URL }}
+SUPABASE_JWT_SECRET={{ op://RENT/6vlomzo6ia4puce5kdh26jahia/SUPABASE_JWT_SECRET }}

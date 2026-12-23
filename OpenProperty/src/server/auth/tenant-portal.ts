@@ -1,4 +1,5 @@
 import type { Sql } from "../db";
+import { hasAuthUsersSchema } from "./supabase-auth-schema";
 
 export type PortalTenant = {
   tenantId: string;
@@ -72,6 +73,7 @@ export async function reconcileTenantLinkByEmail(
 ): Promise<void> {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return;
+  if (!(await hasAuthUsersSchema(sql))) return;
 
   await sql.unsafe(
     `

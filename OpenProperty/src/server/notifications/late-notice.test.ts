@@ -39,7 +39,7 @@ describe("late notice letters", () => {
   it("formats the notice date and the balance with cents", () => {
     expect(formatNoticeDate("2026-08-02", "MM/dd/yyyy")).toBe("08/02/2026");
     expect(formatNoticeDate("2026-08-02", "dd/MM/yyyy")).toBe("02/08/2026");
-    expect(formatNoticeMoney(1052.09, "USD")).toContain("1,052.09");
+    expect(formatNoticeMoney(1052.09, "USD")).toContain("1.052,09");
   });
 
   it("puts every unit due that day in one letter", () => {
@@ -65,7 +65,7 @@ describe("late notice letters", () => {
     expect(sameDay?.body).toContain("Unidad: 335");
     expect(sameDay?.body).toContain("1800 Main St.");
     expect(sameDay?.body).toContain("Unidad: 210");
-    expect(sameDay?.body).toContain("1,852.09");
+    expect(sameDay?.body).toContain("1.852,09");
     expect(sameDay?.body).toContain("Según nuestros registros");
     expect(sameDay?.body).toContain(PORTAL_PAYMENTS_URL);
     expect(sameDay?.body).toContain("Atentamente,");
@@ -89,7 +89,7 @@ describe("late notice letters", () => {
       charge({ balance: 25.5 }),
     ]);
     expect(draft?.body.match(/Unidad: 335/g)).toHaveLength(1);
-    expect(draft?.body).toContain("525.50");
+    expect(draft?.body).toContain("525,50");
   });
 
   it("inserts one notification per letter and ignores a repeated stage", async () => {

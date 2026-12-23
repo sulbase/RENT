@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useApp } from "@/context";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -7,8 +7,29 @@ import { Textarea } from "@/components/ui/textarea";
 import { propertyTypeLabel } from "@/lib/labels";
 import { colorClasses } from "@/lib/utils";
 import type { Property, PropertyType } from "@/types";
+import {
+  buildPropertyYearOptions,
+  isPropertyType,
+  isValidPropertyYear,
+  PROPERTY_TYPES,
+} from "../../../shared/property-types";
+import {
+  ecuadorCityOptions,
+  ecuadorProvinceOptions,
+  isEcuadorCity,
+  isEcuadorProvince,
+} from "../../../shared/ecuador-locations";
+import {
+  PROPERTY_ADDRESS_MAX,
+  PROPERTY_NAME_MAX,
+  PROPERTY_NOTES_MAX,
+  PROPERTY_ZIP_MAX,
+} from "../../../shared/property-fields";
 
-const TYPES: PropertyType[] = ["single_family", "multi_family", "condo", "townhouse", "commercial"];
+const TYPES: PropertyType[] = [...PROPERTY_TYPES];
+const YEAR_OPTIONS = buildPropertyYearOptions();
+const YEAR_NONE = "__none__";
+const LOCATION_NONE = "__none__";
 
 const COLORS: { value: string; label: string }[] = [
   { value: "sky", label: "Celeste" },
@@ -59,16 +80,39 @@ export function usePropertyForm(property: Property | undefined, resetKey: unknow
 
   async function save(): Promise<Property | null> {
     if (!form.name.trim()) return null;
+    if (!isPropertyType(form.type)) {
+      app.setError("Elige un tipo de propiedad de la lista");
+      return null;
+    }
+    let yearBuilt: number | null = null;
+    if (form.yearBuilt.trim()) {
+      const y = Number.parseInt(form.yearBuilt, 10);
+      if (!isValidPropertyYear(y)) {
+        app.setError("Elige un año de construcción de la lista");
+        return null;
+      }
+      yearBuilt = y;
+    }
+    const province = form.state.trim();
+    const city = form.city.trim();
+    if (city && !province) {
+      app.setError("Elige primero la provincia");
+      return null;
+    }
+    if (province && isEcuadorProvince(province) && city && !isEcuadorCity(province, city)) {
+      app.setError("Elige una ciudad (cantón) de la provincia seleccionada");
+      return null;
+    }
     setSaving(true);
     try {
       const payload = {
         name: form.name.trim(),
         type: form.type,
         address: form.address.trim() || null,
-        city: form.city.trim() || null,
-        state: form.state.trim() || null,
+        city: city || null,
+        state: province || null,
         zip: form.zip.trim() || null,
-        year_built: form.yearBuilt ? Number.parseInt(form.yearBuilt, 10) : null,
+        year_built: yearBuilt,
         color: form.color,
         notes: form.notes.trim() || null,
       };
@@ -96,6 +140,14 @@ export function PropertyFields({
   const set = <K extends keyof PropertyFormState>(key: K, value: PropertyFormState[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
 
+  const provinceOptions = useMemo(() => ecuadorProvinceOptions(form.state), [form.state]);
+  const cityOptions = useMemo(
+    () => (form.state.trim() ? ecuadorCityOptions(form.state, form.city) : []),
+    [form.state, form.city],
+  );
+  const provinceValue = form.state.trim() || LOCATION_NONE;
+  const cityValue = form.city.trim() || LOCATION_NONE;
+
   return (
     <div className="grid gap-4">
       <div>
@@ -105,6 +157,7 @@ export function PropertyFields({
           value={form.name}
           onChange={(e) => set("name", e.target.value)}
           placeholder="Edificio Central"
+          maxLength={PROPERTY_NAME_MAX}
         />
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -112,7 +165,7 @@ export function PropertyFields({
           <Label>Tipo</Label>
           <Select value={form.type} onValueChange={(v) => set("type", v as PropertyType)}>
             <SelectTrigger>
-              <SelectValue />
+              <SelectValue placeholder="Selecciona el tipo" />
             </SelectTrigger>
             <SelectContent>
               {TYPES.map((value) => (
@@ -149,34 +202,101 @@ export function PropertyFields({
           value={form.address}
           onChange={(e) => set("address", e.target.value)}
           placeholder="Av. Principal 123"
+          maxLength={PROPERTY_ADDRESS_MAX}
         />
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         <div>
-          <Label htmlFor="prop-city">Ciudad</Label>
-          <Input id="prop-city" value={form.city} onChange={(e) => set("city", e.target.value)} />
+          <Label>Provincia</Label>
+          <Select
+            value={provinceValue}
+            onValueChange={(v) => {
+              if (v === LOCATION_NONE) {
+                setForm((current) => ({ ...current, state: "", city: "" }));
+                return;
+              }
+              setForm((current) => ({
+                ...current,
+                state: v,
+                city: isEcuadorCity(v, current.city) ? current.city : "",
+              }));
+            }}
+          >
+            <SelectTrigger id="prop-state">
+              <SelectValue placeholder="Selecciona la provincia" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={LOCATION_NONE}>Sin especificar</SelectItem>
+              {provinceOptions.map((name) => (
+                <SelectItem key={name} value={name}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div>
-          <Label htmlFor="prop-state">Provincia</Label>
-          <Input id="prop-state" value={form.state} onChange={(e) => set("state", e.target.value)} />
-        </div>
-        <div>
-          <Label htmlFor="prop-zip">Código postal</Label>
-          <Input id="prop-zip" value={form.zip} onChange={(e) => set("zip", e.target.value)} />
+          <Label>Ciudad (cantón)</Label>
+          <Select
+            value={cityValue}
+            disabled={!form.state.trim()}
+            onValueChange={(v) => set("city", v === LOCATION_NONE ? "" : v)}
+          >
+            <SelectTrigger id="prop-city">
+              <SelectValue
+                placeholder={form.state.trim() ? "Selecciona la ciudad" : "Primero la provincia"}
+              />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={LOCATION_NONE}>Sin especificar</SelectItem>
+              {cityOptions.map((name) => (
+                <SelectItem key={name} value={name}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
       <div>
-        <Label htmlFor="prop-year">Año de construcción</Label>
+        <Label htmlFor="prop-zip">Código postal</Label>
         <Input
-          id="prop-year"
-          type="number"
-          value={form.yearBuilt}
-          onChange={(e) => set("yearBuilt", e.target.value)}
+          id="prop-zip"
+          value={form.zip}
+          onChange={(e) => set("zip", e.target.value)}
+          placeholder="170150"
+          inputMode="numeric"
+          maxLength={PROPERTY_ZIP_MAX}
         />
+      </div>
+      <div>
+        <Label>Año de construcción</Label>
+        <Select
+          value={form.yearBuilt.trim() ? form.yearBuilt : YEAR_NONE}
+          onValueChange={(v) => set("yearBuilt", v === YEAR_NONE ? "" : v)}
+        >
+          <SelectTrigger id="prop-year">
+            <SelectValue placeholder="Sin especificar" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={YEAR_NONE}>Sin especificar</SelectItem>
+            {YEAR_OPTIONS.map((year) => (
+              <SelectItem key={year} value={String(year)}>
+                {year}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <div>
         <Label htmlFor="prop-notes">Notas</Label>
-        <Textarea id="prop-notes" value={form.notes} onChange={(e) => set("notes", e.target.value)} rows={3} />
+        <Textarea
+          id="prop-notes"
+          value={form.notes}
+          onChange={(e) => set("notes", e.target.value)}
+          rows={3}
+          maxLength={PROPERTY_NOTES_MAX}
+        />
       </div>
     </div>
   );

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Receipt, Sparkles } from "lucide-react";
 import { useApp } from "@/context";
+import { api } from "@/api";
 import { addMonths, cn, currentPeriod, formatDate, formatMoney, formatPeriod } from "@/lib/utils";
+import { ConfirmDelete } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -30,6 +32,7 @@ export function RentPage() {
   const [charges, setCharges] = useState<RentCharge[]>([]);
   const [loading, setLoading] = useState(true);
   const [paymentTarget, setPaymentTarget] = useState<RentCharge | null>(null);
+  const [waiveTarget, setWaiveTarget] = useState<RentCharge | null>(null);
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
@@ -227,7 +230,11 @@ export function RentPage() {
                           <span className="font-medium">{c.unit_name}</span>
                         </div>
                         <div className="text-xs text-muted-foreground">
-                          {c.kind === "parking" ? "Estacionamiento" : "Renta"}
+                          {c.kind === "parking"
+                            ? "Estacionamiento"
+                            : c.kind === "late_fee"
+                              ? "Multa por retraso"
+                              : "Renta"}
                         </div>
                       </TableCell>
                       <TableCell>
@@ -249,16 +256,23 @@ export function RentPage() {
                         </span>
                       </TableCell>
                       <TableCell>
-                        {c.status !== "paid" && c.status !== "waived" && (
-                          <Button size="sm" variant="outline" onClick={() => setPaymentTarget(c)}>
-                            Registrar pago
-                          </Button>
-                        )}
-                        {(c.status === "paid" || c.amount_paid > 0) && (
-                          <Button size="sm" variant="ghost" onClick={() => setPaymentTarget(c)}>
-                            Ver
-                          </Button>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1">
+                          {c.status !== "paid" && c.status !== "waived" && (
+                            <>
+                              <Button size="sm" variant="outline" onClick={() => setPaymentTarget(c)}>
+                                Registrar pago
+                              </Button>
+                              <Button size="sm" variant="ghost" onClick={() => setWaiveTarget(c)}>
+                                Condonar
+                              </Button>
+                            </>
+                          )}
+                          {(c.status === "paid" || c.amount_paid > 0) && (
+                            <Button size="sm" variant="ghost" onClick={() => setPaymentTarget(c)}>
+                              Ver
+                            </Button>
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
                   );
@@ -273,6 +287,25 @@ export function RentPage() {
         onOpenChange={(o) => { if (!o) setPaymentTarget(null); }}
         charge={paymentTarget}
         onSaved={load}
+      />
+
+      <ConfirmDelete
+        open={waiveTarget !== null}
+        onOpenChange={(open) => { if (!open) setWaiveTarget(null); }}
+        title="¿Condonar este cargo?"
+        description="El cargo quedará marcado como Condonado y dejará de contarse como deuda pendiente o vencida. No se registra ningún pago."
+        confirmLabel="Condonar"
+        onConfirm={async () => {
+          const target = waiveTarget;
+          setWaiveTarget(null);
+          if (!target) return;
+          try {
+            await api("PUT", `/api/rent-charges/${target.id}`, { status: "waived" });
+            await load();
+          } catch (err) {
+            app.setError((err as Error).message);
+          }
+        }}
       />
     </PageShell>
   );

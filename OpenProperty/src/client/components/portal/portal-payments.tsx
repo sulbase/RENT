@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, FileText, Loader2, Upload, X } from "lucide-react";
 import { api, apiBlob, apiForm } from "@/api";
+import { ECUADOR_BANKS } from "../../../shared/ecuador-banks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -600,11 +601,21 @@ function TransferPaymentPage({
             <dd className="font-medium">{settings.bank_name || "—"}</dd>
           </div>
           <div>
+            <dt className="text-muted-foreground">Tipo de cuenta</dt>
+            <dd className="font-medium">
+              {settings.bank_account_type === "ahorros"
+                ? "Ahorros"
+                : settings.bank_account_type === "corriente"
+                  ? "Corriente"
+                  : "—"}
+            </dd>
+          </div>
+          <div>
             <dt className="text-muted-foreground">Cuenta</dt>
             <dd className="font-medium">{settings.bank_account || "—"}</dd>
           </div>
           <div>
-            <dt className="text-muted-foreground">CLABE</dt>
+            <dt className="text-muted-foreground">Cédula / RUC</dt>
             <dd className="font-medium">{settings.bank_clabe || "—"}</dd>
           </div>
         </dl>
@@ -697,12 +708,19 @@ function TransferPaymentPage({
             <Label htmlFor="pay-bank">Nombre del banco (desde el que pagaste)</Label>
             <Input
               id="pay-bank"
+              list="ecuador-banks"
               value={payerBank}
               maxLength={80}
               autoComplete="off"
+              placeholder="Ej. Banco Pichincha"
               disabled={locked.payerBank}
               onChange={(e) => setPayerBank(e.target.value)}
             />
+            <datalist id="ecuador-banks">
+              {ECUADOR_BANKS.map((item) => (
+                <option key={item} value={item} />
+              ))}
+            </datalist>
           </div>
           <div>
             <Label htmlFor="pay-receipt-no">Número de comprobante</Label>

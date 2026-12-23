@@ -605,7 +605,7 @@ export const rentCharges = pgTable(
       foreignColumns: [leases.id, leases.organizationId],
     }).onDelete("cascade"),
     uniqueIndex("idx_charges_lease_period_kind").on(table.leaseId, table.period, table.kind),
-    check("rent_charges_kind", sql`${table.kind} in ('rent', 'parking')`),
+    check("rent_charges_kind", sql`${table.kind} in ('rent', 'parking', 'late_fee')`),
     index("idx_charges_org_due").on(table.organizationId, table.dueDate),
     index("idx_charges_org_status").on(table.organizationId, table.status),
     uniqueIndex("uq_rent_charges_id_org").on(table.id, table.organizationId),

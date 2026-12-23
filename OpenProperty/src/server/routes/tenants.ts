@@ -10,11 +10,44 @@ import {
 import { collectCascadeKeys, deleteR2Keys, entityInOrg } from "../documents/storage";
 import type { AppEnv } from "../env";
 import { buildUpdate, get, normalizeRow, normalizeRows, orgId, query, run, uuidParam } from "../pg";
+import { parseEcuadorMobilePhone } from "../../shared/ecuador-phone";
+import { isValidTenantBirthDate } from "../../shared/tenant-profile";
+import { assertCanAddTenant } from "../org-limit";
 import { parseJson } from "../validation";
+import {
+  EmergencyContactBody,
+  StaffEmergencyContactBody,
+  deleteEmergencyContact,
+  householdContactFromRow,
+  insertEmergencyContact,
+  staffEmergencyToContactInput,
+  updateEmergencyContact,
+} from "../emergency-contacts";
+
+function normalizeTenantBirthDate(
+  value: string | null | undefined,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (value == null || value.trim() === "") return { ok: true, value: null };
+  const birth = value.trim();
+  if (!isValidTenantBirthDate(birth)) {
+    return { ok: false, error: "El inquilino debe tener al menos 18 años" };
+  }
+  return { ok: true, value: birth };
+}
+
+function normalizeTenantPhone(
+  phone: string | null | undefined,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (phone == null || phone.trim() === "") return { ok: true, value: null };
+  const parsed = parseEcuadorMobilePhone(phone);
+  if (!parsed) return { ok: false, error: "Teléfono no válido" };
+  return { ok: true, value: parsed };
+}
 import {
   GOVERNMENT_ID_MAX,
   MARITAL_STATUSES,
   OCCUPANT_COUNT_MAX,
+  TENANT_MONTHLY_INCOME_MAX,
 } from "../../shared/tenant-profile";
 
 const MaritalStatus = z.enum(MARITAL_STATUSES.map((item) => item.value) as [string, ...string[]]);
@@ -70,11 +103,16 @@ export function mountTenantsRoutes(app: Hono<AppEnv>) {
     first_name: z.string().min(1),
     last_name: z.string().min(1),
     email: z.string().optional().nullable(),
-    phone: z.string().optional().nullable(),
+    phone: z.string().max(16).optional().nullable(),
     date_of_birth: z.string().optional().nullable(),
     emergency_contact: z.string().optional().nullable(),
     employer: z.string().optional().nullable(),
-    monthly_income: z.number().optional().nullable(),
+    monthly_income: z
+      .number()
+      .min(0, "El ingreso mensual no puede ser negativo")
+      .max(TENANT_MONTHLY_INCOME_MAX, "El ingreso mensual supera el máximo permitido")
+      .optional()
+      .nullable(),
     government_id: z.string().trim().max(GOVERNMENT_ID_MAX).optional().nullable(),
     marital_status: MaritalStatus.optional().nullable(),
     occupation: z.string().trim().max(80).optional().nullable(),
@@ -157,28 +195,91 @@ export function mountTenantsRoutes(app: Hono<AppEnv>) {
       ),
     ]);
     return c.json({
-      contacts: normalizeRows(contacts).map((row) => {
-        const meta =
-          row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
-            ? (row.metadata as Record<string, unknown>)
-            : {};
-        const legacy = String(row.name ?? "")
-          .trim()
-          .split(/\s+/);
-        return {
-          id: row.id,
-          first_name: String(meta.first_name ?? legacy[0] ?? ""),
-          last_name: String(meta.last_name ?? legacy.slice(1).join(" ")),
-          relationship: row.relationship,
-          phone: String(
-            meta.phone_number
-              ? `${meta.phone_country ?? ""} ${meta.phone_number}`.trim()
-              : row.phone,
-          ),
-        };
-      }),
+      contacts: normalizeRows(contacts).map((row) =>
+        householdContactFromRow(row as Record<string, unknown>),
+      ),
       vehicles: normalizeRows(vehicles),
     });
+  });
+
+  app.post("/api/tenants/:id/emergency-contacts", async (c) => {
+    const id = uuidParam(c.req.param("id"));
+    if (!id) return c.json({ error: "Invalid ID" }, 400);
+    const o = orgId(c);
+    const tenant = await get(c, "SELECT id FROM tenants WHERE id = $1 AND organization_id = $2", [
+      id,
+      o,
+    ]);
+    if (!tenant) return c.json({ error: "Not found" }, 404);
+    const parsed = await parseJson(c, StaffEmergencyContactBody);
+    if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+    const mapped = staffEmergencyToContactInput(StaffEmergencyContactBody.parse(parsed.data));
+    if (!mapped.ok) return c.json({ error: mapped.error }, 400);
+    const row = await insertEmergencyContact(c, id, mapped.contact);
+    if (!row)
+      return c.json({ error: "Solo puedes registrar hasta 3 contactos de emergencia" }, 400);
+    return c.json({ contact: householdContactFromRow(row) }, 201);
+  });
+
+  app.put("/api/tenants/:id/emergency-contacts/:contactId", async (c) => {
+    const id = uuidParam(c.req.param("id"));
+    const contactId = uuidParam(c.req.param("contactId"));
+    if (!id || !contactId) return c.json({ error: "Invalid ID" }, 400);
+    const o = orgId(c);
+    const tenant = await get(c, "SELECT id FROM tenants WHERE id = $1 AND organization_id = $2", [
+      id,
+      o,
+    ]);
+    if (!tenant) return c.json({ error: "Not found" }, 404);
+    const parsed = await parseJson(c, StaffEmergencyContactBody);
+    if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+    const mapped = staffEmergencyToContactInput(StaffEmergencyContactBody.parse(parsed.data));
+    if (!mapped.ok) return c.json({ error: mapped.error }, 400);
+    const existing = await get<{ has_access: boolean; metadata: unknown }>(
+      c,
+      `SELECT has_access, metadata FROM tenant_emergency_contacts
+       WHERE id = $1 AND organization_id = $2 AND tenant_id = $3`,
+      [contactId, o, id],
+    );
+    if (!existing) return c.json({ error: "Not found" }, 404);
+    const meta =
+      existing.metadata &&
+      typeof existing.metadata === "object" &&
+      !Array.isArray(existing.metadata)
+        ? (existing.metadata as Record<string, unknown>)
+        : {};
+    const merged = EmergencyContactBody.parse({
+      ...mapped.contact,
+      has_access: Boolean(existing.has_access),
+      email: String(meta.email ?? ""),
+      company: String(meta.company ?? ""),
+      age: Number(meta.age ?? 0),
+      country: String(meta.country ?? mapped.contact.country ?? ""),
+      address_line1: String(meta.address_line1 ?? ""),
+      address_line2: String(meta.address_line2 ?? ""),
+      city: String(meta.city ?? ""),
+      state_region: String(meta.state_region ?? ""),
+      postal_code: String(meta.postal_code ?? ""),
+      notes: String(meta.notes ?? ""),
+    });
+    const row = await updateEmergencyContact(c, id, contactId, merged);
+    if (!row) return c.json({ error: "Not found" }, 404);
+    return c.json({ contact: householdContactFromRow(row) });
+  });
+
+  app.delete("/api/tenants/:id/emergency-contacts/:contactId", async (c) => {
+    const id = uuidParam(c.req.param("id"));
+    const contactId = uuidParam(c.req.param("contactId"));
+    if (!id || !contactId) return c.json({ error: "Invalid ID" }, 400);
+    const o = orgId(c);
+    const tenant = await get(c, "SELECT id FROM tenants WHERE id = $1 AND organization_id = $2", [
+      id,
+      o,
+    ]);
+    if (!tenant) return c.json({ error: "Not found" }, 404);
+    const ok = await deleteEmergencyContact(c, id, contactId);
+    if (!ok) return c.json({ error: "Not found" }, 404);
+    return c.json({ ok: true });
   });
 
   app.get("/api/tenants/:id/payments", async (c) => {
@@ -224,8 +325,56 @@ export function mountTenantsRoutes(app: Hono<AppEnv>) {
   app.post("/api/tenants", async (c) => {
     const parsed = await parseJson(c, TenantInput);
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
-    const d = parsed.data;
+    const d = { ...parsed.data };
+    const phoneNorm = normalizeTenantPhone(d.phone);
+    if (!phoneNorm.ok) return c.json({ error: phoneNorm.error }, 400);
+    d.phone = phoneNorm.value;
+    const birthNorm = normalizeTenantBirthDate(d.date_of_birth);
+    if (!birthNorm.ok) return c.json({ error: birthNorm.error }, 400);
+    d.date_of_birth = birthNorm.value;
     const o = orgId(c);
+    const limitError = await assertCanAddTenant(c, o);
+    if (limitError) return c.json({ error: limitError }, 403);
+    const normalizedEmail = d.email?.trim().toLowerCase() || null;
+    const normalizedGovId = d.government_id?.trim() || null;
+    if (normalizedEmail) {
+      const dupEmail = await get(
+        c,
+        `SELECT id FROM tenants WHERE organization_id = $1 AND lower(email) = $2 LIMIT 1`,
+        [o, normalizedEmail],
+      );
+      if (dupEmail) {
+        return c.json({ error: "Ya existe un inquilino con ese correo en esta organización" }, 409);
+      }
+    }
+    if (normalizedGovId) {
+      const dupGov = await get(
+        c,
+        `SELECT id FROM tenants WHERE organization_id = $1 AND government_id = $2 LIMIT 1`,
+        [o, normalizedGovId],
+      );
+      if (dupGov) {
+        return c.json(
+          { error: "Ya existe un inquilino con esa cédula/RUC en esta organización" },
+          409,
+        );
+      }
+    }
+    if (d.phone) {
+      const dupPhone = await get(
+        c,
+        `SELECT id FROM tenants WHERE organization_id = $1 AND phone = $2 LIMIT 1`,
+        [o, d.phone],
+      );
+      if (dupPhone) {
+        return c.json(
+          { error: "Ya existe un inquilino con ese número de teléfono en esta organización" },
+          409,
+        );
+      }
+    }
+    d.email = normalizedEmail;
+    d.government_id = normalizedGovId;
     const row = await get(
       c,
       `INSERT INTO tenants (
@@ -262,6 +411,16 @@ export function mountTenantsRoutes(app: Hono<AppEnv>) {
     const parsed = await parseJson(c, TenantInput.partial());
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const data = { ...parsed.data };
+    if (data.phone !== undefined) {
+      const phoneNorm = normalizeTenantPhone(data.phone);
+      if (!phoneNorm.ok) return c.json({ error: phoneNorm.error }, 400);
+      data.phone = phoneNorm.value;
+    }
+    if (data.date_of_birth !== undefined) {
+      const birthNorm = normalizeTenantBirthDate(data.date_of_birth);
+      if (!birthNorm.ok) return c.json({ error: birthNorm.error }, 400);
+      data.date_of_birth = birthNorm.value;
+    }
     if (data.monthly_income !== undefined && data.monthly_income !== null) {
       data.monthly_income = String(data.monthly_income) as unknown as number;
     }
@@ -276,6 +435,53 @@ export function mountTenantsRoutes(app: Hono<AppEnv>) {
     const { sets, params, next } = buildUpdate(data as Record<string, unknown>);
     if (!sets.length) return c.json({ error: "No fields" }, 400);
     const o = orgId(c);
+    if (data.email !== undefined) {
+      const normalizedEmail = data.email?.trim().toLowerCase() || null;
+      data.email = normalizedEmail;
+      if (normalizedEmail) {
+        const dupEmail = await get(
+          c,
+          `SELECT id FROM tenants WHERE organization_id = $1 AND lower(email) = $2 AND id <> $3 LIMIT 1`,
+          [o, normalizedEmail, id],
+        );
+        if (dupEmail) {
+          return c.json(
+            { error: "Ya existe un inquilino con ese correo en esta organización" },
+            409,
+          );
+        }
+      }
+    }
+    if (data.government_id !== undefined) {
+      const normalizedGovId = data.government_id?.trim() || null;
+      data.government_id = normalizedGovId;
+      if (normalizedGovId) {
+        const dupGov = await get(
+          c,
+          `SELECT id FROM tenants WHERE organization_id = $1 AND government_id = $2 AND id <> $3 LIMIT 1`,
+          [o, normalizedGovId, id],
+        );
+        if (dupGov) {
+          return c.json(
+            { error: "Ya existe un inquilino con esa cédula/RUC en esta organización" },
+            409,
+          );
+        }
+      }
+    }
+    if (data.phone !== undefined && data.phone) {
+      const dupPhone = await get(
+        c,
+        `SELECT id FROM tenants WHERE organization_id = $1 AND phone = $2 AND id <> $3 LIMIT 1`,
+        [o, data.phone, id],
+      );
+      if (dupPhone) {
+        return c.json(
+          { error: "Ya existe un inquilino con ese número de teléfono en esta organización" },
+          409,
+        );
+      }
+    }
     params.push(id, o);
     const r = await run(
       c,

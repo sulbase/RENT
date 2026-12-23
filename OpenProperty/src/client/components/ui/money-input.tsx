@@ -7,7 +7,7 @@ const LEGACY_AMOUNT = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2,
 
 function amountFormatter(currency?: string) {
   if (!currency) return LEGACY_AMOUNT;
-  const locale = getFormatPrefs().language === "en" ? "en-US" : "es-MX";
+  const locale = getFormatPrefs().language === "en" ? "en-US" : "es-EC";
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,

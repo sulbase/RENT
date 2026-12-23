@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useApp } from "@/context";
 import type { Property } from "@/types";
 import { PropertyFields, usePropertyForm } from "./property-form";
 
@@ -10,11 +11,13 @@ interface Props {
 }
 
 export function PropertyDialog({ open, onOpenChange, onSaved }: Props) {
+  const app = useApp();
   const { form, setForm, saving, save } = usePropertyForm(undefined, open);
 
   async function submit() {
     const saved = await save();
     if (!saved) return;
+    app.setSuccess(`Propiedad «${saved.name}» creada`);
     onSaved?.(saved);
     onOpenChange(false);
   }

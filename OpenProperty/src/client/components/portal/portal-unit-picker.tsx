@@ -69,7 +69,7 @@ export function PortalUnitPicker({
                   <div className="flex items-baseline justify-between gap-3">
                     <dt className="text-muted-foreground">Renta mensual</dt>
                     <dd className="shrink-0 font-medium tabular-nums">
-                      {formatMoney(lease.monthly_rent, currency ?? "MXN")}
+                      {formatMoney(lease.monthly_rent, currency ?? "USD")}
                     </dd>
                   </div>
                   <div className="flex items-baseline justify-between gap-3">

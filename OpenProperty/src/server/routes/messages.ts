@@ -13,6 +13,9 @@ import {
   type SqlParam,
 } from "../pg";
 import { parseJson, parseQuery } from "../validation";
+import { hasAuthUsersSchema } from "../auth/supabase-auth-schema";
+
+const LOCAL_MEMBER_EMAIL = `m.user_id::text || '@rent.local.dev'`;
 
 const MAX_BODY = 10_000;
 const ENTITY_TABLE = {
@@ -97,13 +100,19 @@ async function txQuery<T>(tx: Tx, text: string, params: SqlParam[] = []): Promis
 export function mountMessageRoutes(app: Hono<AppEnv>) {
   app.get("/api/messages/recipients", async (c) => {
     const org = orgId(c);
+    const hasAuth = await hasAuthUsersSchema(c.get("sql"));
     const members = await query(
       c,
-      `SELECT m.user_id, u.email, m.role
-       FROM memberships m
-       JOIN auth.users u ON u.id = m.user_id
-       WHERE m.organization_id = $1 AND u.email IS NOT NULL
-       ORDER BY u.email ASC`,
+      hasAuth
+        ? `SELECT m.user_id, u.email, m.role
+           FROM memberships m
+           JOIN auth.users u ON u.id = m.user_id
+           WHERE m.organization_id = $1 AND u.email IS NOT NULL
+           ORDER BY u.email ASC`
+        : `SELECT m.user_id, ${LOCAL_MEMBER_EMAIL} AS email, m.role
+           FROM memberships m
+           WHERE m.organization_id = $1
+           ORDER BY m.user_id ASC`,
       [org],
     );
     const tenants = await query(
@@ -315,9 +324,10 @@ export function mountMessageRoutes(app: Hono<AppEnv>) {
     }
     const requested = [...unique.values()];
 
+    const hasAuth = await hasAuthUsersSchema(c.get("sql"));
     try {
       const created = await c.get("sql").begin(async (tx) => {
-        const resolved = await resolveRecipients(tx as unknown as Tx, org, requested);
+        const resolved = await resolveRecipients(tx as unknown as Tx, org, requested, hasAuth);
         if (!resolved.ok) return resolved;
         if (parsed.data.entity_type && parsed.data.entity_id) {
           const table = ENTITY_TABLE[parsed.data.entity_type];
@@ -477,6 +487,7 @@ async function resolveRecipients(
   tx: Tx,
   org: string,
   requested: ResolvedRecipient[],
+  hasAuth: boolean,
 ): Promise<
   { ok: true; recipients: ResolvedRecipient[] } | { ok: false; status: 400; error: string }
 > {
@@ -485,10 +496,14 @@ async function resolveRecipients(
   const members = memberIds.length
     ? await txQuery<{ user_id: string; email: string }>(
         tx,
-        `SELECT u.id AS user_id, lower(u.email) AS email
-         FROM memberships m
-         JOIN auth.users u ON u.id = m.user_id
-         WHERE m.organization_id = $1::uuid AND u.id = ANY($2::uuid[])`,
+        hasAuth
+          ? `SELECT u.id AS user_id, lower(u.email) AS email
+             FROM memberships m
+             JOIN auth.users u ON u.id = m.user_id
+             WHERE m.organization_id = $1::uuid AND u.id = ANY($2::uuid[])`
+          : `SELECT m.user_id, lower(${LOCAL_MEMBER_EMAIL}) AS email
+             FROM memberships m
+             WHERE m.organization_id = $1::uuid AND m.user_id = ANY($2::uuid[])`,
         [org, memberIds],
       )
     : [];

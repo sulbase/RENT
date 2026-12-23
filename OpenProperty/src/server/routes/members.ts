@@ -6,6 +6,7 @@ import type { AppEnv } from "../env";
 import { get, orgId, query, uuidParam } from "../pg";
 import { inviteMemberSchema, memberRoleSchema } from "../schemas/common";
 import { parseJson } from "../validation";
+import { hasAuthUsersSchema } from "../auth/supabase-auth-schema";
 
 type MemberRow = {
   user_id: string;
@@ -29,13 +30,19 @@ export function mountMemberRoutes(app: Hono<AppEnv>) {
     const denied = assertCanManage(c);
     if (denied) return denied;
     const o = orgId(c);
+    const sql = c.get("sql");
     const members = await query<MemberRow>(
       c,
-      `SELECT m.user_id, m.role, u.email, m.created_at
-       FROM memberships m
-       LEFT JOIN auth.users u ON u.id = m.user_id
-       WHERE m.organization_id = $1
-       ORDER BY m.created_at ASC`,
+      (await hasAuthUsersSchema(sql))
+        ? `SELECT m.user_id, m.role, u.email, m.created_at
+           FROM memberships m
+           LEFT JOIN auth.users u ON u.id = m.user_id
+           WHERE m.organization_id = $1
+           ORDER BY m.created_at ASC`
+        : `SELECT m.user_id, m.role, NULL::text AS email, m.created_at
+           FROM memberships m
+           WHERE m.organization_id = $1
+           ORDER BY m.created_at ASC`,
       [o],
     );
     const invitations = await query<InvitationRow>(
@@ -64,28 +71,31 @@ export function mountMemberRoutes(app: Hono<AppEnv>) {
     const email = parsed.data.email.trim().toLowerCase();
     const actor = c.get("userId");
 
-    const existing = await get<{ user_id: string }>(
-      c,
-      `SELECT m.user_id
-       FROM memberships m
-       JOIN auth.users u ON u.id = m.user_id
-       WHERE m.organization_id = $1 AND lower(u.email) = $2`,
-      [o, email],
-    );
-    if (existing) return c.json({ error: "That email is already a member" }, 409);
+    const hasAuth = await hasAuthUsersSchema(c.get("sql"));
+    if (hasAuth) {
+      const existing = await get<{ user_id: string }>(
+        c,
+        `SELECT m.user_id
+         FROM memberships m
+         JOIN auth.users u ON u.id = m.user_id
+         WHERE m.organization_id = $1 AND lower(u.email) = $2`,
+        [o, email],
+      );
+      if (existing) return c.json({ error: "That email is already a member" }, 409);
 
-    const linked = await get<{ user_id: string }>(
-      c,
-      `INSERT INTO memberships (organization_id, user_id, role)
-       SELECT $1::uuid, u.id, $3::membership_role
-       FROM auth.users u
-       WHERE lower(u.email) = $2
-       LIMIT 1
-       RETURNING user_id`,
-      [o, email, parsed.data.role],
-    );
-    if (linked) {
-      return c.json({ member: { user_id: linked.user_id, email, role: parsed.data.role } }, 201);
+      const linked = await get<{ user_id: string }>(
+        c,
+        `INSERT INTO memberships (organization_id, user_id, role)
+         SELECT $1::uuid, u.id, $3::membership_role
+         FROM auth.users u
+         WHERE lower(u.email) = $2
+         LIMIT 1
+         RETURNING user_id`,
+        [o, email, parsed.data.role],
+      );
+      if (linked) {
+        return c.json({ member: { user_id: linked.user_id, email, role: parsed.data.role } }, 201);
+      }
     }
 
     try {

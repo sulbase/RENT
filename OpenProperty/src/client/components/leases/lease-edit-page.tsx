@@ -12,9 +12,8 @@ import { ConfirmDelete } from "@/components/ui/alert-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageShell } from "@/components/page-shell";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
-import type { Lease, Tenant } from "@/types";
+import type { Lease } from "@/types";
 import { leaseHoldsUnit } from "../../../shared/lease-unit";
-import { LeaseSigning } from "./lease-signature-panel";
 import {
   LeaseFields,
   leaseCloseDescription,
@@ -76,9 +75,6 @@ export function LeaseEditPage({ id, navigate }: { id: string; navigate: (to: str
 
   const title = [lease.property_name, lease.unit_name].filter(Boolean).join(" · ") || "Contratos";
   const closable = leaseHoldsUnit(lease.status);
-  const onTenantSaved = (saved: Tenant) => {
-    form.setTenants((current) => current.map((item) => (item.id === saved.id ? { ...item, ...saved } : item)));
-  };
 
   return (
     <PageShell
@@ -131,7 +127,7 @@ export function LeaseEditPage({ id, navigate }: { id: string; navigate: (to: str
           </TabsContent>
 
           <TabsContent value="contract" className="mt-4">
-            <LeaseSigning lease={lease} tenants={form.tenants} onTenantSaved={onTenantSaved} />
+            <DocumentsPanel entityType="lease" entityId={lease.id} variant="signed-lease" />
           </TabsContent>
 
           <TabsContent value="inventory" className="mt-4">

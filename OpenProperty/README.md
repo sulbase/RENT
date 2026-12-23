@@ -58,7 +58,7 @@ Rental property management with everything you need to run a portfolio: properti
 
 ```bash
 pnpm install
-pnpm dev          # Vite at :5173, Wrangler at :8787 (D1 schema applied automatically)
+pnpm dev          # Vite at :5173, Wrangler at :8788 (8787 suele ser Tecnoquito)
 pnpm typecheck
 pnpm build
 ```

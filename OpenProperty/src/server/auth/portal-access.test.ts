@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resetAuthUsersSchemaCacheForTests } from "./supabase-auth-schema";
 import type { AppDb, Sql } from "../db";
 import type { WorkerBindings } from "../env";
 import { factory } from "../factory";
@@ -33,11 +34,16 @@ vi.mock("./accept-invitations", () => ({ acceptPendingInvitations: async () => u
 vi.mock("./reconcile-memberships", () => ({ reconcileMembershipsByEmail: async () => 0 }));
 vi.mock("../seed", () => ({ ensureSeeded: async () => undefined }));
 
+beforeEach(() => {
+  resetAuthUsersSchemaCacheForTests();
+});
+
 /** Rough model of the portal SQL: enough to follow who gets linked to which tenant. */
 function createPortalSql(input: { invitedEmail?: string; linked?: Record<string, string> }) {
   const linked = new Map(Object.entries(input.linked ?? {}));
   let pendingEmail = input.invitedEmail ?? null;
   const unsafe = async (text: string, params: unknown[] = []) => {
+    if (text.includes("to_regclass('auth.users')")) return [{ ok: true }];
     if (text.includes("WITH pending AS")) {
       const [userId, email] = params as string[];
       const alreadyLinked = [...linked.values()].includes(TENANT_A) || linked.has(userId);
@@ -182,6 +188,7 @@ describe("inviting a tenant to the portal", () => {
     const calls: Calls = [];
     const unsafe = async (text: string, params: unknown[] = []) => {
       calls.push({ text, params });
+      if (text.includes("to_regclass('auth.users')")) return [{ ok: true }];
       if (text.includes("FOR UPDATE")) return [{ email: input.email, user_id: null }];
       if (text.includes("FROM memberships m")) return input.staff ? [{ ok: 1 }] : [];
       if (text.includes("FROM auth.users")) return input.account ? [{ id: input.account }] : [];

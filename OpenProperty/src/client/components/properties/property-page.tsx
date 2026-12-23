@@ -1,17 +1,16 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Building2, MapPin, Pencil, Plus, Wrench } from "lucide-react";
+import { ArrowLeft, Building2, MapPin, Pencil, Plus } from "lucide-react";
 import { useApp } from "@/context";
 import { api } from "@/api";
 import { formatArea } from "@/lib/format-prefs";
-import { cn, colorClasses, formatDate, formatMoney } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
+import { cn, colorClasses, formatMoney } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DocumentsPanel } from "@/components/documents/documents-panel";
-import { priorityLabel, propertyTypeLabel, unitStatusLabel, workStatusLabel } from "@/lib/labels";
+import { propertyTypeLabel, unitStatusLabel } from "@/lib/labels";
 import { unitTypeLabel } from "../../../shared/unit-types";
-import type { Property, Unit, WorkOrder } from "@/types";
+import type { Property, Unit } from "@/types";
 import { PageShell } from "@/components/page-shell";
 
 const STATUS_TONE: Record<string, string> = {
@@ -25,19 +24,16 @@ export function PropertyPage({ id, navigate }: { id: string; navigate: (to: stri
   const app = useApp();
   const [property, setProperty] = useState<Property | null>(null);
   const [units, setUnits] = useState<Unit[]>([]);
-  const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(true);
   async function load() {
     try {
       setLoading(true);
-      const [{ property: p }, ulist, wlist] = await Promise.all([
+      const [{ property: p }, ulist] = await Promise.all([
         api<{ property: Property }>("GET", `/api/properties/${id}`),
         app.listUnits(id),
-        app.listWorkOrders({ property_id: id }),
       ]);
       setProperty(p);
       setUnits(ulist);
-      setWorkOrders(wlist);
     } catch (err) {
       app.setError((err as Error).message);
     } finally {
@@ -69,8 +65,6 @@ export function PropertyPage({ id, navigate }: { id: string; navigate: (to: stri
   const palette = colorClasses(property.color);
   const occupied = units.filter((u) => u.status === "occupied").length;
   const totalRent = units.reduce((sum, u) => sum + (u.market_rent ?? 0), 0);
-  const openWorkOrders = workOrders.filter((w) => w.status !== "completed" && w.status !== "cancelled");
-
   return (
     <PageShell
       title={
@@ -110,11 +104,10 @@ export function PropertyPage({ id, navigate }: { id: string; navigate: (to: stri
           </Button>
         </header>
 
-        <section className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <section className="grid grid-cols-2 gap-4 md:grid-cols-3">
           <SummaryCard label="Unidades" value={String(units.length)} />
           <SummaryCard label="Ocupadas" value={`${occupied}/${units.length}`} />
           <SummaryCard label="Renta de mercado" value={formatMoney(totalRent, app.settings.currency)} />
-          <SummaryCard label="Órdenes abiertas" value={String(openWorkOrders.length)} tone={openWorkOrders.length > 0 ? "warn" : "default"} />
         </section>
 
         <Tabs defaultValue="general">
@@ -172,38 +165,6 @@ export function PropertyPage({ id, navigate }: { id: string; navigate: (to: stri
             </div>
           )}
         </section>
-
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-[1.0625rem] font-semibold leading-tight">Órdenes de trabajo</h2>
-            <Button size="sm" variant="outline" onClick={() => navigate(`/properties/${property.id}/work-orders/new`)}>
-              <Plus className="mr-1 h-4 w-4" /> Nueva orden de trabajo
-            </Button>
-          </div>
-          {workOrders.length === 0 ? (
-            <Card className="p-8 text-center text-sm text-muted-foreground">No hay órdenes de trabajo para esta propiedad.</Card>
-          ) : (
-            <Card className="divide-y">
-              {workOrders.map((w) => (
-                <div key={w.id} className="flex items-center justify-between gap-4 p-4">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <Wrench className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{w.title}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {[w.unit_name, w.vendor_name, formatDate(w.created_at)].filter(Boolean).join(" · ")}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Badge variant="neutral">{priorityLabel(w.priority)}</Badge>
-                    <Badge variant="secondary">{workStatusLabel(w.status)}</Badge>
-                  </div>
-                </div>
-              ))}
-            </Card>
-          )}
-        </section>
           </TabsContent>
           <TabsContent value="documents">
             <DocumentsPanel entityType="property" entityId={property.id} />
@@ -214,11 +175,11 @@ export function PropertyPage({ id, navigate }: { id: string; navigate: (to: stri
   );
 }
 
-function SummaryCard({ label, value, tone = "default" }: { label: string; value: string; tone?: "default" | "warn" }) {
+function SummaryCard({ label, value }: { label: string; value: string }) {
   return (
     <Card className="p-4">
       <div className="stat-label">{label}</div>
-      <div className={cn("mt-1 text-xl font-semibold tabular-nums", tone === "warn" && "text-warning")}>{value}</div>
+      <div className="mt-1 text-xl font-semibold tabular-nums">{value}</div>
     </Card>
   );
 }
