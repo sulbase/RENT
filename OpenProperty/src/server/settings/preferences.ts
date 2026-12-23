@@ -1,12 +1,17 @@
 import type { z } from "zod";
+import {
+  RENT_AREA_UNIT,
+  RENT_DEFAULT_CURRENCY,
+  RENT_DEFAULT_TIMEZONE,
+} from "../../shared/locale-ec";
 import type { settingsPatchSchema } from "../schemas/common";
 
 export const LOCALE_DEFAULTS = {
-  timezone: "America/Mexico_City",
+  timezone: RENT_DEFAULT_TIMEZONE,
   language: "es",
   date_format: "dd/MM/yyyy",
-  area_unit: "m2",
-  currency: "MXN",
+  area_unit: RENT_AREA_UNIT,
+  currency: RENT_DEFAULT_CURRENCY,
 } as const;
 
 type SettingsPatch = z.infer<typeof settingsPatchSchema>;
@@ -53,7 +58,9 @@ function normalizeSetting(
     }
     case "currency": {
       const code = text.toUpperCase();
-      if (!/^[A-Z]{3}$/.test(code)) return { ok: false, error: "currency must be a 3-letter code" };
+      if (code !== RENT_DEFAULT_CURRENCY) {
+        return { ok: false, error: "La moneda de RENT Ecuador es USD" };
+      }
       return { ok: true, value: code };
     }
     case "timezone":
@@ -68,9 +75,10 @@ function normalizeSetting(
       }
       return { ok: true, value: text };
     case "area_unit":
-      if (text !== "m2" && text !== "ft2")
-        return { ok: false, error: "area_unit must be m2 or ft2" };
-      return { ok: true, value: text };
+      if (text !== RENT_AREA_UNIT) {
+        return { ok: false, error: "El área en RENT Ecuador es m² (m2)" };
+      }
+      return { ok: true, value: RENT_AREA_UNIT };
     case "landlord_first_name":
     case "landlord_last_name":
       if (text.length > 80)
@@ -94,6 +102,11 @@ function normalizeSetting(
     case "bank_holder":
     case "bank_name":
       if (text.length > 120) return { ok: false, error: "El dato bancario es demasiado largo" };
+      return { ok: true, value: text };
+    case "bank_account_type":
+      if (text !== "" && text !== "ahorros" && text !== "corriente") {
+        return { ok: false, error: "Tipo de cuenta debe ser ahorros o corriente" };
+      }
       return { ok: true, value: text };
     case "bank_account":
     case "bank_clabe":

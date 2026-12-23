@@ -1,5 +1,7 @@
+import { RENT_AREA_UNIT } from "../../shared/locale-ec";
+
 export type DateFormat = "dd/MM/yyyy" | "MM/dd/yyyy" | "yyyy-MM-dd";
-export type AreaUnit = "m2" | "ft2";
+export type AreaUnit = typeof RENT_AREA_UNIT;
 
 export type FormatPrefs = {
   language: "es" | "en";
@@ -10,33 +12,30 @@ export type FormatPrefs = {
 const prefs: FormatPrefs = {
   language: "es",
   dateFormat: "dd/MM/yyyy",
-  areaUnit: "m2",
+  areaUnit: RENT_AREA_UNIT,
 };
 
-export function setFormatPrefs(next: FormatPrefs): void {
+export function setFormatPrefs(next: Omit<FormatPrefs, "areaUnit"> & { areaUnit?: AreaUnit }): void {
   prefs.language = next.language;
   prefs.dateFormat = next.dateFormat;
-  prefs.areaUnit = next.areaUnit;
+  prefs.areaUnit = RENT_AREA_UNIT;
 }
 
 export function getFormatPrefs(): FormatPrefs {
-  return { language: prefs.language, dateFormat: prefs.dateFormat, areaUnit: prefs.areaUnit };
+  return { language: prefs.language, dateFormat: prefs.dateFormat, areaUnit: RENT_AREA_UNIT };
 }
 
-const SQFT_PER_M2 = 10.76391041671;
-
-export function sqftToDisplay(sqft: number, unit: AreaUnit = prefs.areaUnit): number {
-  if (unit === "ft2") return sqft;
-  return Math.round((sqft / SQFT_PER_M2) * 10) / 10;
+/**
+ * Área guardada en `units.sqft` (nombre legacy): valor en m² sin conversión.
+ */
+export function formatArea(areaM2: number | null | undefined): string {
+  if (areaM2 == null || Number.isNaN(areaM2)) return "";
+  const shown = Math.round(areaM2 * 10) / 10;
+  return `${shown} m²`;
 }
 
-export function displayToSqft(value: number, unit: AreaUnit = prefs.areaUnit): number {
-  if (unit === "ft2") return Math.round(value);
-  return Math.round(value * SQFT_PER_M2);
-}
-
-export function formatArea(sqft: number | null | undefined, unit: AreaUnit = prefs.areaUnit): string {
-  if (sqft == null || Number.isNaN(sqft)) return "";
-  const shown = sqftToDisplay(sqft, unit);
-  return unit === "m2" ? `${shown} m²` : `${Math.round(shown)} ft²`;
+/** Entero m² para persistir (columna legacy `sqft`). */
+export function parseAreaM2Input(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.round(value);
 }

@@ -18,6 +18,7 @@ import {
   leaseHoldsUnit,
   unitStatusAfterLeaseChange,
 } from "../../shared/lease-unit";
+import { assertCanAddLease } from "../org-limit";
 import {
   LEASE_ATTACHMENT_KINDS_KEY,
   normalizeLeaseAttachmentKinds,
@@ -46,6 +47,9 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
     late_fee: z.number().min(0).optional(),
     late_fee_grace_days: z.number().int().min(1).max(5).nullable().optional(),
     vehicle_monthly_fee: z.number().min(0).optional(),
+    occupant_count: z.number().int().min(1).max(99).nullable().optional(),
+    pets_allowed: z.boolean().optional(),
+    included_services: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
     status: z.enum(["upcoming", "active", "ended", "cancelled"]).optional(),
     notes: z.string().optional().nullable(),
   });
@@ -304,9 +308,14 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
     if (status !== "upcoming" && status !== "active") {
       return c.json({ error: "Un contrato nuevo solo puede ser borrador o activo." }, 400);
     }
+    if (status === "active" && !d.primary_tenant_id) {
+      return c.json({ error: "Un contrato activo debe tener un inquilino principal." }, 400);
+    }
     if (leaseHoldsUnit(status) && (await unitHeldByAnotherLease(c, o, d.unit_id))) {
       return c.json({ error: UNIT_TAKEN }, 409);
     }
+    const leaseLimitError = await assertCanAddLease(c, o);
+    if (leaseLimitError) return c.json({ error: leaseLimitError }, 403);
     const months = d.guarantee_months ?? null;
     const deposit = months ? guaranteeAmount(months, d.monthly_rent ?? 0) : (d.deposit ?? 0);
     let inserted: { id: string } | undefined;
@@ -314,7 +323,7 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
       inserted = await get<{ id: string }>(
         c,
         `INSERT INTO leases (organization_id, unit_id, primary_tenant_id, start_date, end_date, monthly_rent, deposit, rent_due_day, late_fee, late_fee_grace_days, vehicle_monthly_fee, status, notes, metadata)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb) RETURNING id`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb) RETURNING id`,
         [
           o,
           d.unit_id,
@@ -329,7 +338,12 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
           String(d.vehicle_monthly_fee ?? 0),
           status,
           d.notes ?? null,
-          JSON.stringify(months ? { guarantee_months: months } : {}),
+          JSON.stringify({
+            ...(months ? { guarantee_months: months } : {}),
+            ...(d.occupant_count != null ? { occupant_count: d.occupant_count } : {}),
+            ...(d.pets_allowed !== undefined ? { pets_allowed: d.pets_allowed } : {}),
+            ...(d.included_services?.length ? { included_services: d.included_services } : {}),
+          }),
         ],
       );
     } catch (err) {
@@ -351,14 +365,26 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
     const parsed = await parseJson(c, LeaseInput.partial());
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const o = orgId(c);
-    const existing = await get<{ unit_id: string; status: string; monthly_rent: string }>(
+    const existing = await get<{
+      unit_id: string;
+      status: string;
+      monthly_rent: string;
+      primary_tenant_id: string | null;
+    }>(
       c,
-      "SELECT unit_id, status, monthly_rent::text FROM leases WHERE id = $1 AND organization_id = $2",
+      "SELECT unit_id, status, monthly_rent::text, primary_tenant_id FROM leases WHERE id = $1 AND organization_id = $2",
       [id, o],
     );
     if (!existing) return c.json({ error: "Not found" }, 404);
     const nextUnit = parsed.data.unit_id ?? existing.unit_id;
     const nextStatus = parsed.data.status ?? existing.status;
+    const nextTenantId =
+      parsed.data.primary_tenant_id !== undefined
+        ? parsed.data.primary_tenant_id
+        : existing.primary_tenant_id;
+    if (nextStatus === "active" && !nextTenantId) {
+      return c.json({ error: "Un contrato activo debe tener un inquilino principal." }, 400);
+    }
     const closingByHand = nextStatus === "ended" || nextStatus === "cancelled";
     if (closingByHand && nextStatus !== existing.status) {
       return c.json({ error: "Para cerrar un contrato activo usa Terminar." }, 400);
@@ -366,7 +392,13 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
     if (leaseHoldsUnit(nextStatus) && (await unitHeldByAnotherLease(c, o, nextUnit, id))) {
       return c.json({ error: UNIT_TAKEN }, 409);
     }
-    const { guarantee_months: months, ...data } = parsed.data;
+    const {
+      guarantee_months: months,
+      occupant_count: occupantCount,
+      pets_allowed: petsAllowed,
+      included_services: includedServices,
+      ...data
+    } = parsed.data;
     if (months) {
       data.deposit = guaranteeAmount(months, data.monthly_rent ?? Number(existing.monthly_rent));
     }
@@ -379,12 +411,27 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
     }
     const { sets, params, next: afterFields } = buildUpdate(data as Record<string, unknown>);
     let next = afterFields;
-    if (months !== undefined) {
+    const metaPatch: Record<string, unknown> = {};
+    if (occupantCount !== undefined) metaPatch.occupant_count = occupantCount;
+    if (petsAllowed !== undefined) metaPatch.pets_allowed = petsAllowed;
+    if (includedServices !== undefined) metaPatch.included_services = includedServices;
+    if (months !== undefined && Object.keys(metaPatch).length > 0) {
+      sets.push(
+        `metadata = (CASE WHEN $${next}::int IS NULL THEN metadata - 'guarantee_months'
+          ELSE jsonb_set(metadata, '{guarantee_months}', to_jsonb($${next}::int)) END) || $${next + 1}::jsonb`,
+      );
+      params.push(months, JSON.stringify(metaPatch));
+      next += 2;
+    } else if (months !== undefined) {
       sets.push(
         `metadata = CASE WHEN $${next}::int IS NULL THEN metadata - 'guarantee_months'
           ELSE jsonb_set(metadata, '{guarantee_months}', to_jsonb($${next}::int)) END`,
       );
       params.push(months);
+      next += 1;
+    } else if (Object.keys(metaPatch).length > 0) {
+      sets.push(`metadata = metadata || $${next}::jsonb`);
+      params.push(JSON.stringify(metaPatch));
       next += 1;
     }
     if (!sets.length) return c.json({ error: "No fields" }, 400);
@@ -453,6 +500,15 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
         nextUnitId: existing.unit_id,
         nextStatus: plan.nextStatus,
       });
+      await run(
+        c,
+        `DELETE FROM rent_charges
+         WHERE organization_id = $1
+           AND lease_id = $2
+           AND due_date > CURRENT_DATE
+           AND amount_paid = 0`,
+        [o, id],
+      );
     }
 
     const keys = await retireLeaseFiles(c, id);

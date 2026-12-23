@@ -47,10 +47,10 @@ export function formatDate(iso: string | null | undefined, opts?: Intl.DateTimeF
   return `${day}/${month}/${year}`;
 }
 
-/** Format a number as currency. Falls back to MXN when the organization has no code. */
-export function formatMoney(n: number | null | undefined, currency = "MXN"): string {
+/** Format a number as currency (RENT Ecuador: USD por defecto). */
+export function formatMoney(n: number | null | undefined, currency = "USD"): string {
   if (n === null || n === undefined || Number.isNaN(n)) return "—";
-  const locale = getFormatPrefs().language === "en" ? "en-US" : "es-MX";
+  const locale = getFormatPrefs().language === "en" ? "en-US" : "es-EC";
   return new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 0 }).format(n);
 }
 

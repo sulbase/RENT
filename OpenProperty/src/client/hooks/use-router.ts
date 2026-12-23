@@ -11,7 +11,6 @@ export type Route =
   | { name: "property-edit"; id: string }
   | { name: "unit-new"; propertyId: string }
   | { name: "unit-edit"; propertyId: string; unitId: string }
-  | { name: "work-order-new"; propertyId: string }
   | { name: "tenants" }
   | { name: "tenant"; id: string }
   | { name: "tenant-edit"; id: string }
@@ -36,7 +35,7 @@ function parse(path: string): Route {
   m = path.match(new RegExp(`^/properties/(${UUID_SEGMENT})/units/(${UUID_SEGMENT})/edit$`, "i"));
   if (m) return { name: "unit-edit", propertyId: m[1], unitId: m[2] };
   m = path.match(new RegExp(`^/properties/(${UUID_SEGMENT})/work-orders/new$`, "i"));
-  if (m) return { name: "work-order-new", propertyId: m[1] };
+  if (m) return { name: "maintenance" };
   if (path === "/tenants") return { name: "tenants" };
   m = path.match(new RegExp(`^/tenants/(${UUID_SEGMENT})$`, "i"));
   if (m) return { name: "tenant", id: m[1] };

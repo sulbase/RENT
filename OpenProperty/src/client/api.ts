@@ -83,7 +83,7 @@ async function readJson<T>(r: Response): Promise<T> {
         (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
       throw new Error(
         local
-          ? "API no disponible (Worker en :8787). Reinicia con pnpm dev:auth y espera [api] Ready."
+          ? "API no disponible (Worker local, :8788 por defecto). Reinicia con pnpm dev:auth y espera [api] Ready."
           : "API no disponible. Inténtalo de nuevo en unos segundos.",
       );
     }

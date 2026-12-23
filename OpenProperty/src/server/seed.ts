@@ -2,15 +2,17 @@ import { count, eq } from "drizzle-orm";
 import { properties, settings, units, vendors } from "../db/schema";
 import type { AppDb } from "./db";
 
+import { RENT_AREA_UNIT, RENT_DEFAULT_CURRENCY, RENT_DEFAULT_TIMEZONE } from "../shared/locale-ec";
+
 const DEFAULT_SETTINGS: Record<string, string> = {
   default_rent_due_day: "1",
   late_fee_amount: "50",
   late_fee_grace_days: "5",
-  currency: "MXN",
-  timezone: "America/Mexico_City",
+  currency: RENT_DEFAULT_CURRENCY,
+  timezone: RENT_DEFAULT_TIMEZONE,
   language: "es",
   date_format: "dd/MM/yyyy",
-  area_unit: "m2",
+  area_unit: RENT_AREA_UNIT,
 };
 
 const DEMO_PROPERTIES = [
@@ -57,7 +59,7 @@ const DEMO_UNITS: Array<{
     name: "Main house",
     bedrooms: "3",
     bathrooms: "2",
-    sqft: 1450,
+    sqft: 135,
     marketRent: "2300",
     status: "occupied",
   },
@@ -66,7 +68,7 @@ const DEMO_UNITS: Array<{
     name: "Main house",
     bedrooms: "2",
     bathrooms: "1",
-    sqft: 980,
+    sqft: 91,
     marketRent: "1700",
     status: "occupied",
   },
@@ -75,7 +77,7 @@ const DEMO_UNITS: Array<{
     name: "Unit 1",
     bedrooms: "1",
     bathrooms: "1",
-    sqft: 620,
+    sqft: 58,
     marketRent: "1450",
     status: "occupied",
   },
@@ -84,7 +86,7 @@ const DEMO_UNITS: Array<{
     name: "Unit 2",
     bedrooms: "1",
     bathrooms: "1",
-    sqft: 620,
+    sqft: 58,
     marketRent: "1450",
     status: "vacant",
   },
@@ -93,7 +95,7 @@ const DEMO_UNITS: Array<{
     name: "Unit 3",
     bedrooms: "2",
     bathrooms: "1",
-    sqft: 850,
+    sqft: 79,
     marketRent: "1850",
     status: "occupied",
   },

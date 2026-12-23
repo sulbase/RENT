@@ -62,7 +62,7 @@ const CHARGE_SQL = `SELECT c.organization_id, t.id AS tenant_id, t.user_id,
   u.name AS unit_name,
   p.name AS property_name,
   p.address, p.city, p.state, p.zip,
-  COALESCE(cur.value, 'MXN') AS currency,
+  COALESCE(cur.value, 'USD') AS currency,
   COALESCE(fmt.value, 'dd/MM/yyyy') AS date_format,
   CURRENT_DATE::text AS notice_date
 FROM rent_charges c
@@ -97,18 +97,18 @@ export function formatNoticeDate(iso: string, format: string): string {
 }
 
 export function formatNoticeMoney(amount: number, currency: string): string {
-  const code = /^[A-Z]{3}$/.test(currency) ? currency : "MXN";
+  const code = /^[A-Z]{3}$/.test(currency) ? currency : "USD";
   try {
-    return new Intl.NumberFormat("es-MX", {
+    return new Intl.NumberFormat("es-EC", {
       style: "currency",
       currency: code,
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(amount);
   } catch {
-    return new Intl.NumberFormat("es-MX", {
+    return new Intl.NumberFormat("es-EC", {
       style: "currency",
-      currency: "MXN",
+      currency: "USD",
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(amount);
@@ -235,7 +235,7 @@ function asCharge(row: Record<string, unknown>): LateNoticeCharge {
     city: row.city == null ? null : String(row.city),
     state: row.state == null ? null : String(row.state),
     zip: row.zip == null ? null : String(row.zip),
-    currency: String(row.currency ?? "MXN"),
+    currency: String(row.currency ?? "USD"),
     dateFormat: String(row.date_format ?? "dd/MM/yyyy"),
     noticeDate: String(row.notice_date),
   };

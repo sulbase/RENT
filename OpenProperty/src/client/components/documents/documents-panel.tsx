@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FileText, ImageIcon, Star, Trash2, Upload } from "lucide-react";
 import { api, apiBlob, apiForm } from "@/api";
+import { compressImageForUpload } from "@/lib/compress-image";
 import { useApp } from "@/context";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -71,12 +72,13 @@ export function DocumentsPanel({
 }: {
   entityType: DocumentEntityType;
   entityId: string;
-  variant?: "default" | "lease";
+  variant?: "default" | "lease" | "signed-lease";
   /** Sin tarjeta “todavía no hay documentos” cuando la lista está vacía. */
   hideEmptyState?: boolean;
 }) {
   const app = useApp();
   const leaseAttachments = variant === "lease";
+  const signedLeaseOnly = variant === "signed-lease";
   const unitPhotos = entityType === "unit";
   const propertyFolder = entityType === "property";
   const cappedImagePhotos = leaseAttachments || unitPhotos;
@@ -97,9 +99,14 @@ export function DocumentsPanel({
       "GET",
       `/api/documents?entity_type=${entityType}&entity_id=${entityId}`,
     );
-    setDocuments(data.documents);
+    const filtered = signedLeaseOnly
+      ? data.documents.filter((doc) => doc.kind === "signed_lease")
+      : leaseAttachments
+        ? data.documents.filter((doc) => doc.kind !== "signed_lease")
+        : data.documents;
+    setDocuments(filtered);
     setUsage(data.usage);
-    return data.documents;
+    return filtered;
   }
 
   useEffect(() => {
@@ -204,16 +211,35 @@ export function DocumentsPanel({
       );
       return;
     }
+    if (
+      signedLeaseOnly &&
+      files.some(
+        (file) => file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf"),
+      )
+    ) {
+      app.setError("Solo se admiten archivos PDF para el contrato firmado");
+      return;
+    }
     if (leaseAttachments && files.some((file) => file.size > LEASE_PHOTO_BYTES)) {
       app.setError("Cada fotografía puede pesar como máximo 15 MB");
       return;
     }
-    const uploadKind = imagesOnlyUpload ? "image" : kind.startsWith("other:") ? "other" : kind;
-    const label = !imagesOnlyUpload && kind.startsWith("other:") ? kind.slice("other:".length) : "";
+    const uploadKind = signedLeaseOnly
+      ? "signed_lease"
+      : imagesOnlyUpload
+        ? "image"
+        : kind.startsWith("other:")
+          ? "other"
+          : kind;
+    const label =
+      !imagesOnlyUpload && !signedLeaseOnly && kind.startsWith("other:")
+        ? kind.slice("other:".length)
+        : "";
     setUploading(true);
     try {
       let coverAssigned = documents.some((doc) => doc.kind === "image");
-      for (const file of files) {
+      for (const rawFile of files) {
+        const file = await compressImageForUpload(rawFile);
         const fileKind = propertyFolder ? propertyFileKind(file) : uploadKind;
         const form = new FormData();
         form.set("entity_type", entityType);
@@ -339,24 +365,34 @@ export function DocumentsPanel({
       <div
         className={cn(
           "flex flex-wrap gap-3",
-          imagesOnlyUpload || propertyFolder ? "flex-col" : "items-end justify-between",
+          imagesOnlyUpload || signedLeaseOnly || propertyFolder
+            ? "flex-col"
+            : "items-end justify-between",
         )}
       >
         {!propertyFolder && (
         <div>
           <h2 className="text-[1.0625rem] font-semibold leading-tight">
-            {leaseAttachments ? "Imágenes" : unitPhotos ? "Fotografías" : "Documentos"}
+            {signedLeaseOnly
+              ? "Contrato Firmado (PDF)"
+              : leaseAttachments
+                ? "Imágenes"
+                : unitPhotos
+                  ? "Fotografías"
+                  : "Documentos"}
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            {leaseAttachments
-              ? `JPEG, PNG, WebP o GIF. Máximo 15 MB y ${ENTITY_IMAGE_PHOTO_LIMIT} fotografías.`
-              : unitPhotos
-                ? `JPEG, PNG, WebP o GIF. Máximo 10 MB y ${ENTITY_IMAGE_PHOTO_LIMIT} fotografías.`
-                : `JPEG, PNG, WebP, GIF o PDF. Máximo 10 MB por archivo${usage ? ` · ${usage.file_count} en la organización` : ""}.`}
+            {signedLeaseOnly
+              ? "Solo PDF. Máximo 10 MB por archivo."
+              : leaseAttachments
+                ? `JPEG, PNG, WebP o GIF. Máximo 15 MB y ${ENTITY_IMAGE_PHOTO_LIMIT} fotografías.`
+                : unitPhotos
+                  ? `JPEG, PNG, WebP o GIF. Máximo 10 MB y ${ENTITY_IMAGE_PHOTO_LIMIT} fotografías.`
+                  : `JPEG, PNG, WebP, GIF o PDF. Máximo 10 MB por archivo${usage ? ` · ${usage.file_count} en la organización` : ""}.`}
           </p>
         </div>
         )}
-        {!imagesOnlyUpload && !propertyFolder && (
+        {!imagesOnlyUpload && !signedLeaseOnly && !propertyFolder && (
         <div className="w-56">
           <Select value={kind} onValueChange={setKind}>
             <SelectTrigger>
@@ -420,17 +456,21 @@ export function DocumentsPanel({
         <span>
           {uploading
             ? "Subiendo…"
-            : imagesOnlyUpload
-              ? "Arrastra fotografías o haz clic para elegirlas"
-              : "Arrastra archivos o haz clic para elegirlos"}
+            : signedLeaseOnly
+              ? "Arrastra el PDF firmado o haz clic para elegirlo"
+              : imagesOnlyUpload
+                ? "Arrastra fotografías o haz clic para elegirlas"
+                : "Arrastra archivos o haz clic para elegirlos"}
         </span>
         <input
           type="file"
           className="sr-only"
           accept={
-            imagesOnlyUpload
-              ? "image/jpeg,image/png,image/webp,image/gif"
-              : "image/jpeg,image/png,image/webp,image/gif,application/pdf"
+            signedLeaseOnly
+              ? "application/pdf,.pdf"
+              : imagesOnlyUpload
+                ? "image/jpeg,image/png,image/webp,image/gif"
+                : "image/jpeg,image/png,image/webp,image/gif,application/pdf"
           }
           multiple
           onChange={(event) => {
@@ -444,20 +484,24 @@ export function DocumentsPanel({
 
       {loading ? (
         <Card className="p-8 text-center text-sm text-muted-foreground">
-          {leaseAttachments
-            ? "Cargando imágenes…"
-            : unitPhotos
-              ? "Cargando fotografías…"
-              : "Cargando documentos…"}
+          {signedLeaseOnly
+            ? "Cargando contrato…"
+            : leaseAttachments
+              ? "Cargando imágenes…"
+              : unitPhotos
+                ? "Cargando fotografías…"
+                : "Cargando documentos…"}
         </Card>
       ) : (leaseAttachments ? images.length : documents.length) === 0 ? (
         hideEmptyState ? null : (
           <Card className="p-8 text-center text-sm text-muted-foreground">
-            {leaseAttachments
-              ? "Todavía no hay imágenes."
-              : unitPhotos
-                ? "Todavía no hay fotografías."
-                : "Todavía no hay documentos."}
+            {signedLeaseOnly
+              ? "Todavía no hay contrato firmado."
+              : leaseAttachments
+                ? "Todavía no hay imágenes."
+                : unitPhotos
+                  ? "Todavía no hay fotografías."
+                  : "Todavía no hay documentos."}
           </Card>
         )
       ) : propertyFolder ? (

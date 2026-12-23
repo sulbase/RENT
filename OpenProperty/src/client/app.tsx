@@ -4,12 +4,12 @@ import { useAppState } from "./hooks/use-app-state";
 import { useRouter, type Route } from "./hooks/use-router";
 import { AppContext } from "./context";
 import { ErrorBanner } from "./components/error-banner";
+import { SuccessBanner } from "./components/success-banner";
 import { DashboardPage } from "./components/dashboard/dashboard-page";
 import { PropertiesList } from "./components/properties/properties-list";
 import { PropertyPage } from "./components/properties/property-page";
 import { PropertyEditPage } from "./components/properties/property-edit-page";
 import { UnitEditPage } from "./components/properties/unit-edit-page";
-import { WorkOrderNewPage } from "./components/properties/work-order-new-page";
 import { TenantsList } from "./components/tenants/tenants-list";
 import { TenantPage } from "./components/tenants/tenant-page";
 import { TenantEditPage } from "./components/tenants/tenant-edit-page";
@@ -36,8 +36,7 @@ function activeFor(route: Route): string {
     route.name === "property" ||
     route.name === "property-edit" ||
     route.name === "unit-new" ||
-    route.name === "unit-edit" ||
-    route.name === "work-order-new"
+    route.name === "unit-edit"
   ) {
     return "properties";
   }
@@ -177,9 +176,6 @@ function AuthenticatedShell() {
               {route.name === "unit-new" && (
                 <UnitEditPage key="new" propertyId={route.propertyId} navigate={navigate} />
               )}
-              {route.name === "work-order-new" && (
-                <WorkOrderNewPage propertyId={route.propertyId} navigate={navigate} />
-              )}
               {route.name === "unit-edit" && (
                 <UnitEditPage
                   key={route.unitId}
@@ -205,6 +201,7 @@ function AuthenticatedShell() {
           )}
         </main>
         <ErrorBanner />
+        <SuccessBanner />
       </div>
     </AppContext.Provider>
   );

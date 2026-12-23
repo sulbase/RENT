@@ -1,0 +1,18 @@
+# Postgres local para RENT (solo datos de la app; auth sigue en Supabase lab).
+# Uso: docker compose up -d   → luego pnpm db:pg:migrate y pnpm dev:auth
+
+services:
+  db:
+    image: postgres:16
+    container_name: rent-pg
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: rent
+      POSTGRES_DB: rent
+    ports:
+      - "5433:5432"
+    volumes:
+      - rent_pg_data:/var/lib/postgresql/data
+
+volumes:
+  rent_pg_data:

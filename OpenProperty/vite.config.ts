@@ -4,9 +4,12 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { VitePWA } from "vite-plugin-pwa";
 import { legacyRedirectPath, llmsTxt, robotsTxt, sitemapXml } from "./src/shared/public-site";
+import { WRANGLER_DEV_PORT } from "./scripts/dev-worker-port.mjs";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
+const workerDevOrigin = `http://127.0.0.1:${WRANGLER_DEV_PORT}`;
 
 function landingDevPlugin(): Plugin {
   return {
@@ -64,7 +67,43 @@ function landingDevPlugin(): Plugin {
 
 export default defineConfig({
   base: "/app/",
-  plugins: [react(), tailwindcss(), landingDevPlugin()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    VitePWA({
+      registerType: "autoUpdate",
+      injectRegister: "auto",
+      includeAssets: ["icon.svg", "pwa-192x192.png", "pwa-512x512.png", "apple-touch-icon.png"],
+      manifest: {
+        id: "/app/",
+        name: "RENT · Sulbase",
+        short_name: "RENT",
+        description: "Gestión de rentas y propiedades.",
+        lang: "es",
+        start_url: "/app/",
+        scope: "/app/",
+        display: "standalone",
+        theme_color: "#16a34a",
+        background_color: "#ffffff",
+        orientation: "any",
+        icons: [
+          { src: "pwa-192x192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "pwa-512x512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "pwa-512x512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ],
+      },
+      workbox: {
+        navigateFallback: "index.html",
+        navigateFallbackDenylist: [/^\/api\//],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2,webmanifest}"],
+        runtimeCaching: [],
+      },
+      devOptions: {
+        enabled: false,
+      },
+    }),
+    landingDevPlugin(),
+  ],
   build: {
     outDir: "dist/app",
     emptyOutDir: true,
@@ -77,7 +116,7 @@ export default defineConfig({
   server: {
     proxy: {
       "/api": {
-        target: "http://localhost:8787",
+        target: workerDevOrigin,
         changeOrigin: true,
       },
     },

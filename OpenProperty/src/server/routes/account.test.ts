@@ -60,21 +60,21 @@ describe("member routes", () => {
 
 describe("organization settings", () => {
   it("rejects unknown keys", () => {
-    const parsed = settingsPatchSchema.safeParse({ currency: "MXN", injected: "1" });
+    const parsed = settingsPatchSchema.safeParse({ currency: "USD", injected: "1" });
     expect(parsed.success).toBe(false);
   });
 
   it("normalizes locale values", () => {
     const parsed = settingsPatchSchema.parse({
-      currency: "mxn",
+      currency: "usd",
       language: "es",
       area_unit: "m2",
-      timezone: "America/Mexico_City",
+      timezone: "America/Guayaquil",
     });
     const normalized = normalizeSettingEntries(parsed);
     expect(normalized.ok).toBe(true);
     if (normalized.ok) {
-      expect(normalized.entries).toContainEqual(["currency", "MXN"]);
+      expect(normalized.entries).toContainEqual(["currency", "USD"]);
       expect(normalized.entries).toContainEqual(["area_unit", "m2"]);
     }
   });

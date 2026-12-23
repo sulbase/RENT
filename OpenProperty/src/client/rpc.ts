@@ -5,7 +5,7 @@ import type { AppType } from "../server/app";
 export function createApiClient(baseUrl = "") {
   const base =
     baseUrl ||
-    (typeof window !== "undefined" ? window.location.origin : "http://localhost:8787");
+    (typeof window !== "undefined" ? window.location.origin : "http://localhost:8788");
   return hc<AppType>(base);
 }
 

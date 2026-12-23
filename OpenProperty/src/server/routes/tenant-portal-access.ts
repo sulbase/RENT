@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import { assertCanManage } from "../auth/guards";
+import { hasAuthUsersSchema } from "../auth/supabase-auth-schema";
 import type { AppEnv } from "../env";
 import { get, orgId, uuidParam, type SqlParam } from "../pg";
 
@@ -64,6 +65,7 @@ export function mountTenantPortalAccessRoutes(app: Hono<AppEnv>) {
     const actor = c.get("userId");
 
     let outcome: Outcome;
+    const hasAuth = await hasAuthUsersSchema(c.get("sql"));
     try {
       outcome = await c.get("sql").begin(async (raw) => {
         const tx = raw as unknown as Tx;
@@ -93,16 +95,22 @@ export function mountTenantPortalAccessRoutes(app: Hono<AppEnv>) {
 
         const [staff] = await txRows<{ ok: number }>(
           tx,
-          `SELECT 1 AS ok
-           WHERE EXISTS (
-             SELECT 1 FROM memberships m
-             JOIN auth.users u ON u.id = m.user_id
-             WHERE lower(u.email) = $1
-           )
-           OR EXISTS (
-             SELECT 1 FROM organization_invitations
-             WHERE lower(email) = $1 AND accepted_at IS NULL AND expires_at > now()
-           )`,
+          hasAuth
+            ? `SELECT 1 AS ok
+               WHERE EXISTS (
+                 SELECT 1 FROM memberships m
+                 JOIN auth.users u ON u.id = m.user_id
+                 WHERE lower(u.email) = $1
+               )
+               OR EXISTS (
+                 SELECT 1 FROM organization_invitations
+                 WHERE lower(email) = $1 AND accepted_at IS NULL AND expires_at > now()
+               )`
+            : `SELECT 1 AS ok
+               WHERE EXISTS (
+                 SELECT 1 FROM organization_invitations
+                 WHERE lower(email) = $1 AND accepted_at IS NULL AND expires_at > now()
+               )`,
           [email],
         );
         if (staff) {
@@ -132,11 +140,13 @@ export function mountTenantPortalAccessRoutes(app: Hono<AppEnv>) {
           } as const;
         }
 
-        const [account] = await txRows<{ id: string }>(
-          tx,
-          `SELECT id FROM auth.users WHERE lower(email) = $1 ORDER BY created_at DESC LIMIT 1`,
-          [email],
-        );
+        const [account] = hasAuth
+          ? await txRows<{ id: string }>(
+              tx,
+              `SELECT id FROM auth.users WHERE lower(email) = $1 ORDER BY created_at DESC LIMIT 1`,
+              [email],
+            )
+          : [];
         if (!account) {
           const [invitation] = await txRows<{ expires_at: Date | string }>(
             tx,

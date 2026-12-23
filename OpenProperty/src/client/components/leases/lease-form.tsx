@@ -14,6 +14,18 @@ import { clampRentDueDay } from "../../../shared/rent-due-day";
 import { RentDueDaySelect } from "@/components/rent-due-day-select";
 
 const OPEN_STATUSES: LeaseStatus[] = ["upcoming", "active"];
+const DEFAULT_LEASE_YEARS = 2;
+const INCLUDED_SERVICE_OPTIONS = ["Agua", "Luz", "Internet", "Alícuota", "Gas"] as const;
+
+function addYearsIso(iso: string, years: number): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return "";
+  const year = Number(m[1]) + years;
+  const month = Number(m[2]) - 1;
+  const lastDayOfMonth = new Date(year, month + 1, 0).getDate();
+  const day = Math.min(Number(m[3]), lastDayOfMonth);
+  return toIsoDate(new Date(year, month, day));
+}
 
 type GuaranteeMode = "amount" | "months";
 
@@ -53,6 +65,7 @@ export function useLeaseForm({
   const [tenantId, setTenantId] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+  const [endEdited, setEndEdited] = useState(false);
   const [rent, setRent] = useState("0");
   const [deposit, setDeposit] = useState("0");
   const [guaranteeMode, setGuaranteeMode] = useState<GuaranteeMode>("amount");
@@ -62,6 +75,10 @@ export function useLeaseForm({
   const [lateFeeOn, setLateFeeOn] = useState(false);
   const [graceDays, setGraceDays] = useState("5");
   const [vehicleFee, setVehicleFee] = useState("0");
+  const [vehicleFeeOn, setVehicleFeeOn] = useState(false);
+  const [occupantCount, setOccupantCount] = useState("");
+  const [petsAllowed, setPetsAllowed] = useState(false);
+  const [includedServices, setIncludedServices] = useState<string[]>([]);
   const [status, setStatus] = useState<LeaseStatus>("upcoming");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
@@ -85,10 +102,9 @@ export function useLeaseForm({
     setUnitId(lease?.unit_id ?? defaults?.unit_id ?? "");
     setTenantId(lease?.primary_tenant_id ?? defaults?.primary_tenant_id ?? "");
     const today = toIsoDate(new Date());
-    const oneYear = new Date();
-    oneYear.setFullYear(oneYear.getFullYear() + 1);
     setStart(lease?.start_date ?? today);
-    setEnd(lease?.end_date ?? toIsoDate(oneYear));
+    setEnd(lease?.end_date ?? addYearsIso(today, DEFAULT_LEASE_YEARS));
+    setEndEdited(Boolean(lease?.end_date));
     setRent(String(lease?.monthly_rent ?? 0));
     setDeposit(String(lease?.deposit ?? 0));
     const months = lease?.metadata?.guarantee_months;
@@ -102,7 +118,17 @@ export function useLeaseForm({
     setLateFee(fee > 0 ? String(lease?.late_fee ?? 0) : "0");
     const grace = lease?.late_fee_grace_days;
     setGraceDays(grace && grace >= 1 && grace <= 5 ? String(grace) : "5");
-    setVehicleFee(String(lease?.vehicle_monthly_fee ?? 0));
+    const parkingFee = Number(lease?.vehicle_monthly_fee ?? 0);
+    setVehicleFeeOn(parkingFee > 0);
+    setVehicleFee(parkingFee > 0 ? parkingFee.toFixed(2) : "0");
+    const meta = (lease?.metadata ?? {}) as Record<string, unknown>;
+    setOccupantCount(meta.occupant_count != null ? String(meta.occupant_count) : "");
+    setPetsAllowed(Boolean(meta.pets_allowed));
+    setIncludedServices(
+      Array.isArray(meta.included_services)
+        ? meta.included_services.filter((s): s is string => typeof s === "string")
+        : [],
+    );
     setStatus(lease?.status ?? "upcoming");
     setNotes(lease?.notes ?? "");
   }, [resetKey, lease, defaults, app.settings]);
@@ -178,7 +204,10 @@ export function useLeaseForm({
         rent_due_day: clampRentDueDay(Number.parseInt(dueDay, 10) || 1),
         late_fee: lateFeeOn ? Number.parseFloat(lateFee) || 0 : 0,
         late_fee_grace_days: lateFeeOn ? Number(graceDays) : null,
-        vehicle_monthly_fee: Number.parseFloat(vehicleFee) || 0,
+        vehicle_monthly_fee: vehicleFeeOn ? Number.parseFloat(vehicleFee) || 0 : 0,
+        occupant_count: occupantCount.trim() ? Number.parseInt(occupantCount, 10) || null : null,
+        pets_allowed: petsAllowed,
+        included_services: includedServices,
         status,
         notes: notes.trim() || null,
       };
@@ -196,6 +225,19 @@ export function useLeaseForm({
     }
   }
 
+  function changeStart(nextStart: string) {
+    setStart(nextStart);
+    if (!lease && !endEdited && nextStart) {
+      const nextEnd = addYearsIso(nextStart, DEFAULT_LEASE_YEARS);
+      if (nextEnd) setEnd(nextEnd);
+    }
+  }
+
+  function changeEnd(nextEnd: string) {
+    setEnd(nextEnd);
+    setEndEdited(Boolean(nextEnd));
+  }
+
   return {
     lease,
     tenants,
@@ -210,9 +252,9 @@ export function useLeaseForm({
     tenantId,
     setTenantId,
     start,
-    setStart,
+    setStart: changeStart,
     end,
-    setEnd,
+    setEnd: changeEnd,
     rent,
     setRent,
     deposit,
@@ -232,6 +274,14 @@ export function useLeaseForm({
     setGraceDays,
     vehicleFee,
     setVehicleFee,
+    vehicleFeeOn,
+    setVehicleFeeOn,
+    occupantCount,
+    setOccupantCount,
+    petsAllowed,
+    setPetsAllowed,
+    includedServices,
+    setIncludedServices,
     status,
     setStatus,
     notes,
@@ -244,8 +294,38 @@ export function useLeaseForm({
 
 export type LeaseFormApi = ReturnType<typeof useLeaseForm>;
 
+const OPTIONAL_ADD_BTN =
+  "h-8 min-w-[17.5rem] justify-center px-3 text-sm";
+
 export function LeaseFields({ form }: { form: LeaseFormApi }) {
+  const app = useApp();
   const { lease } = form;
+  const currency = app.settings.currency;
+  const [tenantSearch, setTenantSearch] = useState("");
+  const [tenantOpen, setTenantOpen] = useState(false);
+  const [tenantLimit, setTenantLimit] = useState(25);
+
+  const selectedTenant = useMemo(
+    () => form.tenants.find((t) => t.id === form.tenantId) ?? null,
+    [form.tenants, form.tenantId],
+  );
+
+  const sortedTenants = useMemo(() => {
+    const q = tenantSearch.trim().toLowerCase();
+    const list = [...form.tenants].sort((a, b) =>
+      String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")),
+    );
+    if (!q) return list;
+    return list.filter((t) => {
+      const hay = `${t.first_name} ${t.last_name} ${t.email ?? ""} ${t.government_id ?? ""}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [form.tenants, tenantSearch]);
+
+  const visibleTenants = useMemo(
+    () => sortedTenants.slice(0, tenantLimit),
+    [sortedTenants, tenantLimit],
+  );
   return (
     <div className="grid gap-4">
       <div>
@@ -302,51 +382,200 @@ export function LeaseFields({ form }: { form: LeaseFormApi }) {
           )}
         </div>
       </div>
-      <div>
-        <Label>Inquilino principal</Label>
-        <Select value={form.tenantId} onValueChange={(v) => form.setTenantId(v || "")}>
-          <SelectTrigger>
-            <SelectValue placeholder="Elige un inquilino" />
-          </SelectTrigger>
-          <SelectContent>
-            {form.tenants.map((t) => (
-              <SelectItem key={t.id} value={t.id}>
-                {t.first_name} {t.last_name}
-              </SelectItem>
+      <div className="relative space-y-2">
+        <Label htmlFor="l-tenant">Inquilino principal</Label>
+        <Input
+          id="l-tenant"
+          autoComplete="off"
+          placeholder="Buscar o elegir inquilino…"
+          value={
+            tenantOpen
+              ? tenantSearch
+              : selectedTenant
+                ? `${selectedTenant.first_name} ${selectedTenant.last_name}`
+                : ""
+          }
+          onFocus={() => {
+            setTenantSearch("");
+            setTenantLimit(25);
+            setTenantOpen(true);
+          }}
+          onBlur={() => {
+            window.setTimeout(() => setTenantOpen(false), 150);
+          }}
+          onChange={(e) => {
+            setTenantSearch(e.target.value);
+            setTenantLimit(25);
+            setTenantOpen(true);
+          }}
+        />
+        {tenantOpen && (
+          <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md">
+            {visibleTenants.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-sm hover:bg-muted ${
+                  t.id === form.tenantId ? "bg-muted font-medium" : ""
+                }`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  form.setTenantId(t.id);
+                  setTenantSearch("");
+                  setTenantOpen(false);
+                }}
+              >
+                <span className="truncate">
+                  {t.first_name} {t.last_name}
+                </span>
+                {t.government_id ? (
+                  <span className="ml-2 shrink-0 text-xs text-muted-foreground">
+                    {t.government_id}
+                  </span>
+                ) : null}
+              </button>
             ))}
-          </SelectContent>
-        </Select>
+            {visibleTenants.length === 0 && (
+              <div className="px-2.5 py-2 text-xs text-muted-foreground">Sin coincidencias</div>
+            )}
+            {sortedTenants.length > tenantLimit && (
+              <button
+                type="button"
+                className="w-full rounded-sm px-2.5 py-1.5 text-center text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setTenantLimit((n) => n + 25);
+                }}
+              >
+                Cargar más ({sortedTenants.length - tenantLimit} restantes)
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <Label htmlFor="l-occupants">Número de ocupantes</Label>
+          <Input
+            id="l-occupants"
+            type="number"
+            min={1}
+            max={99}
+            value={form.occupantCount}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === "") {
+                form.setOccupantCount("");
+                return;
+              }
+              const count = Number(raw);
+              if (!Number.isFinite(count)) return;
+              form.setOccupantCount(String(Math.min(99, Math.max(1, Math.trunc(count)))));
+            }}
+            placeholder="Ej. 2"
+          />
+        </div>
+        <div className="flex items-end pb-1">
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={form.petsAllowed}
+              onChange={(e) => form.setPetsAllowed(e.target.checked)}
+              className="size-4 rounded border-border"
+            />
+            Mascotas permitidas
+          </label>
+        </div>
+      </div>
+      <div>
+        <Label>Servicios incluidos</Label>
+        <div className="mt-1.5 flex flex-wrap gap-2">
+          {INCLUDED_SERVICE_OPTIONS.map((service) => {
+            const active = form.includedServices.includes(service);
+            return (
+              <button
+                key={service}
+                type="button"
+                onClick={() =>
+                  form.setIncludedServices(
+                    active
+                      ? form.includedServices.filter((s) => s !== service)
+                      : [...form.includedServices, service],
+                  )
+                }
+                className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+                  active
+                    ? "border-primary bg-primary/10 font-medium text-foreground"
+                    : "border-border text-muted-foreground hover:bg-muted"
+                }`}
+              >
+                {service}
+              </button>
+            );
+          })}
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <Label htmlFor="l-start">Inicio</Label>
-          <Input id="l-start" type="date" value={form.start} onChange={(e) => form.setStart(e.target.value)} />
+          <Input
+            id="l-start"
+            type="date"
+            className="cursor-pointer"
+            value={form.start}
+            onChange={(e) => form.setStart(e.target.value)}
+            onClick={(e) => {
+              try {
+                e.currentTarget.showPicker?.();
+              } catch {
+                // Algunos navegadores bloquean showPicker fuera de un gesto directo.
+              }
+            }}
+          />
         </div>
         <div>
           <Label htmlFor="l-end">Fin</Label>
-          <Input id="l-end" type="date" value={form.end} onChange={(e) => form.setEnd(e.target.value)} />
+          <Input
+            id="l-end"
+            type="date"
+            className="cursor-pointer"
+            value={form.end}
+            onChange={(e) => form.setEnd(e.target.value)}
+            onClick={(e) => {
+              try {
+                e.currentTarget.showPicker?.();
+              } catch {
+                // Algunos navegadores bloquean showPicker fuera de un gesto directo.
+              }
+            }}
+          />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <Label htmlFor="l-rent">Renta mensual</Label>
-          <MoneyInput id="l-rent" value={form.rent} onChange={form.setRent} />
+          <MoneyInput id="l-rent" value={form.rent} currency={currency} onChange={form.setRent} />
         </div>
-        <div>
+        <div className="space-y-2">
           <Label htmlFor="l-dep">Garantía</Label>
-          <div className="flex gap-2">
-            <Select value={form.guaranteeMode} onValueChange={(v) => form.setGuaranteeMode(v as GuaranteeMode)}>
-              <SelectTrigger className="w-40 shrink-0" aria-label="Tipo de garantía">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="amount">Monto fijo</SelectItem>
-                <SelectItem value="months">Meses de renta</SelectItem>
-              </SelectContent>
-            </Select>
-            {form.guaranteeMode === "amount" ? (
-              <MoneyInput id="l-dep" className="flex-1" value={form.deposit} onChange={form.setDeposit} />
-            ) : (
+          <Select value={form.guaranteeMode} onValueChange={(v) => form.setGuaranteeMode(v as GuaranteeMode)}>
+            <SelectTrigger className="w-full" aria-label="Tipo de garantía">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="amount">Monto fijo</SelectItem>
+              <SelectItem value="months">Meses de renta</SelectItem>
+            </SelectContent>
+          </Select>
+          {form.guaranteeMode === "amount" ? (
+            <MoneyInput
+              id="l-dep"
+              value={form.deposit}
+              currency={currency}
+              onChange={form.setDeposit}
+            />
+          ) : (
+            <div className="flex items-center gap-2">
               <Input
                 id="l-dep"
                 type="number"
@@ -356,11 +585,13 @@ export function LeaseFields({ form }: { form: LeaseFormApi }) {
                 className="flex-1"
                 value={form.guaranteeMonths}
                 onChange={(e) => form.setGuaranteeMonths(e.target.value)}
+                aria-label="Meses de renta en garantía"
               />
-            )}
-          </div>
+              <span className="shrink-0 text-sm text-muted-foreground">meses</span>
+            </div>
+          )}
           {form.guaranteeMode === "months" && (
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {DOLLARS.format(form.guaranteeTotal)} · se recalcula con la renta mensual
             </p>
           )}
@@ -376,7 +607,7 @@ export function LeaseFields({ form }: { form: LeaseFormApi }) {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="l-late">Multa por retraso</Label>
-            <MoneyInput id="l-late" value={form.lateFee} onChange={form.setLateFee} />
+            <MoneyInput id="l-late" value={form.lateFee} currency={currency} onChange={form.setLateFee} />
           </div>
           <div>
             <Label htmlFor="l-grace">Días de gracia</Label>
@@ -396,8 +627,8 @@ export function LeaseFields({ form }: { form: LeaseFormApi }) {
           <div className="col-span-2">
             <Button
               type="button"
-              variant="ghost"
-              className="h-8 px-2 text-sm"
+              variant="default"
+              className="h-8 px-3 text-sm"
               onClick={() => {
                 form.setLateFeeOn(false);
                 form.setLateFee("0");
@@ -408,17 +639,45 @@ export function LeaseFields({ form }: { form: LeaseFormApi }) {
           </div>
         </div>
       ) : (
-        <Button type="button" variant="outline" className="w-fit" onClick={() => form.setLateFeeOn(true)}>
-          Agregar Multa por Retraso
+        <Button
+          type="button"
+          variant="default"
+          className={OPTIONAL_ADD_BTN}
+          onClick={() => form.setLateFeeOn(true)}
+        >
+          Agregar multa por retraso
         </Button>
       )}
-      <div>
-        <Label htmlFor="l-vehicle">Estacionamiento por vehículo / mes</Label>
-        <MoneyInput id="l-vehicle" value={form.vehicleFee} onChange={form.setVehicleFee} />
-        <p className="mt-1 text-xs text-muted-foreground">
-          Al generar el mes se cobra este monto por cada vehículo de la unidad, hasta 3. Cero no genera cargo.
-        </p>
-      </div>
+      {form.vehicleFeeOn ? (
+        <div className="space-y-2">
+          <Label htmlFor="l-vehicle">Valor por vehículo / mes</Label>
+          <MoneyInput id="l-vehicle" value={form.vehicleFee} currency={currency} onChange={form.setVehicleFee} />
+          <p className="text-xs text-muted-foreground">
+            Al generar el mes se cobra este monto por cada vehículo del contrato, hasta 3. Si quitas el cobro, los
+            vehículos registrados siguen igual; no se creará cargo de estacionamiento.
+          </p>
+          <Button
+            type="button"
+            variant="default"
+            className="h-8 px-3 text-sm"
+            onClick={() => {
+              form.setVehicleFeeOn(false);
+              form.setVehicleFee("0");
+            }}
+          >
+            Quitar cobro por vehículo
+          </Button>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          variant="default"
+          className={OPTIONAL_ADD_BTN}
+          onClick={() => form.setVehicleFeeOn(true)}
+        >
+          Agregar cobro por vehículo
+        </Button>
+      )}
       <div>
         <Label htmlFor="l-notes">Notas</Label>
         <Textarea id="l-notes" value={form.notes} onChange={(e) => form.setNotes(e.target.value)} rows={3} />

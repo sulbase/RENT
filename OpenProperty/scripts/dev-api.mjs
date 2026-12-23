@@ -7,10 +7,13 @@ import { spawn } from "node:child_process";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
+import { WRANGLER_DEV_PORT } from "./dev-worker-port.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-dotenv.config({ path: resolve(root, ".env") });
-dotenv.config({ path: resolve(root, ".env.local"), override: true });
+if (!process.env.DATABASE_POOLED_URL?.trim()) {
+  dotenv.config({ path: resolve(root, ".env") });
+  dotenv.config({ path: resolve(root, ".env.local"), override: true });
+}
 
 const pooled = process.env.DATABASE_POOLED_URL?.trim();
 if (!pooled) {
@@ -21,7 +24,7 @@ if (!pooled) {
 process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = pooled;
 
 const wrangler = resolve(root, "node_modules/wrangler/bin/wrangler.js");
-const child = spawn(process.execPath, [wrangler, "dev", "--port", "8787"], {
+const child = spawn(process.execPath, [wrangler, "dev", "--port", WRANGLER_DEV_PORT], {
   cwd: root,
   stdio: "inherit",
   env: process.env,

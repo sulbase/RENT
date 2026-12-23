@@ -7,7 +7,13 @@ function canonicalRedirectEnabled(env: WorkerBindings): boolean {
 
 async function serveSpa(request: Request, assets: Fetcher): Promise<Response> {
   const url = new URL(request.url);
-  const assetLike = url.pathname.startsWith("/app/assets/") || /\.[a-z0-9]+$/i.test(url.pathname);
+  const assetLike =
+    url.pathname.startsWith("/app/assets/") ||
+    url.pathname === "/app/sw.js" ||
+    url.pathname === "/app/registerSW.js" ||
+    url.pathname === "/app/manifest.webmanifest" ||
+    url.pathname.startsWith("/app/workbox-") ||
+    /\.[a-z0-9]+$/i.test(url.pathname);
   if (assetLike && url.pathname !== "/app/index.html") {
     return assets.fetch(request);
   }

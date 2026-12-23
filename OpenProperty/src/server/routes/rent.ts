@@ -162,6 +162,30 @@ export function mountRentRoutes(app: Hono<AppEnv>) {
       );
       if (parked.changes) created++;
     }
+    const lateFees = await run(
+      c,
+      `INSERT INTO rent_charges (organization_id, lease_id, period, due_date, amount, kind, notes)
+       SELECT
+         c.organization_id,
+         c.lease_id,
+         c.period,
+         (c.due_date + COALESCE(l.late_fee_grace_days, 0) + 1),
+         l.late_fee,
+         'late_fee',
+         'Multa por retraso'
+       FROM rent_charges c
+       JOIN leases l ON l.id = c.lease_id AND l.organization_id = c.organization_id
+       WHERE c.organization_id = $1
+         AND c.period = $2
+         AND c.kind = 'rent'
+         AND c.status IN ('open', 'partial', 'overdue')
+         AND l.status = 'active'
+         AND l.late_fee > 0
+         AND CURRENT_DATE > (c.due_date + COALESCE(l.late_fee_grace_days, 0))
+       ON CONFLICT (lease_id, period, kind) DO NOTHING`,
+      [o, period],
+    );
+    created += lateFees.changes;
     await run(c, MARK_OVERDUE_FOR_ORG_SQL, [o]);
     return c.json({ created, period });
   });

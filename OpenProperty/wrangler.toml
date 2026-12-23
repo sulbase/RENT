@@ -43,9 +43,9 @@ custom_domain = true
 DEV_ORGANIZATION_SLUG = "dev"
 CANONICAL_REDIRECT = "true"
 
-# Buzón: una pasada diaria a las 13:00 UTC (08:00 en UTC−5). El handler inserta lotes pequeños.
+# Cargos, multas y alertas: una pasada diaria a las 07:00 UTC (02:00 AM en Ecuador, UTC−5).
 [triggers]
-crons = ["0 13 * * *"]
+crons = ["0 7 * * *"]
 
 [observability]
 enabled = true

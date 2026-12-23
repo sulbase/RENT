@@ -13,6 +13,7 @@ import {
   uuidParam,
   type SqlParam,
 } from "../pg";
+import { assertCanAddUnit } from "../org-limit";
 import { parseJson } from "../validation";
 import { manualUnitStatusError } from "../../shared/lease-unit";
 import {
@@ -29,7 +30,8 @@ export function mountUnitsRoutes(app: Hono<AppEnv>) {
     name: z.string().min(1),
     bedrooms: z.number().min(0).optional(),
     bathrooms: z.number().min(0).optional(),
-    sqft: z.number().int().optional().nullable(),
+    /** Área en m² (columna legacy `sqft`). */
+    sqft: z.number().int().min(1).max(10_000).optional().nullable(),
     market_rent: z.number().min(0).optional(),
     status: z.enum(["vacant", "occupied", "turnover", "unavailable"]).optional(),
     floor: z.number().int().min(-5).max(200).nullable().optional(),
@@ -125,6 +127,9 @@ export function mountUnitsRoutes(app: Hono<AppEnv>) {
     if (statusError) return c.json({ error: statusError }, 400);
     const accepted = acceptUnitType(d.unit_type ?? "departamento", await extraUnitTypes(c));
     if (!accepted.ok) return c.json({ error: accepted.error }, 400);
+    const limitError = await assertCanAddUnit(c, o, d.property_id);
+    if (limitError)
+      return c.json({ error: limitError }, limitError === "Propiedad no encontrada" ? 404 : 403);
     const inserted = await get<{ id: string }>(
       c,
       `INSERT INTO units (organization_id, property_id, name, bedrooms, bathrooms, sqft, market_rent, status, floor, unit_type, furnished, aliquot_price, notes)

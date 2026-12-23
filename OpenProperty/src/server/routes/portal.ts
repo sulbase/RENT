@@ -13,6 +13,7 @@ import {
   maintenanceTitle,
   problemsFor,
 } from "../../shared/maintenance-request";
+import { hasAuthUsersSchema } from "../auth/supabase-auth-schema";
 import type { AppEnv } from "../env";
 import {
   get,
@@ -35,6 +36,7 @@ const PORTAL_SETTING_KEYS = [
   "area_unit",
   "bank_holder",
   "bank_name",
+  "bank_account_type",
   "bank_account",
   "bank_clabe",
 ];
@@ -303,14 +305,21 @@ export function mountPortalRoutes(app: Hono<AppEnv>) {
       [tenantId, o],
     );
     if (!tenant) return c.json({ error: "No tienes acceso al portal" }, 403);
+    const hasAuth = await hasAuthUsersSchema(c.get("sql"));
     const owner = await get<{ user_id: string; email: string }>(
       c,
-      `SELECT m.user_id, lower(u.email) AS email
-       FROM memberships m
-       JOIN auth.users u ON u.id = m.user_id
-       WHERE m.organization_id = $1 AND m.role = 'owner' AND u.email IS NOT NULL
-       ORDER BY m.created_at
-       LIMIT 1`,
+      hasAuth
+        ? `SELECT m.user_id, lower(u.email) AS email
+           FROM memberships m
+           JOIN auth.users u ON u.id = m.user_id
+           WHERE m.organization_id = $1 AND m.role = 'owner' AND u.email IS NOT NULL
+           ORDER BY m.created_at
+           LIMIT 1`
+        : `SELECT m.user_id, lower(m.user_id::text || '@rent.local.dev') AS email
+           FROM memberships m
+           WHERE m.organization_id = $1 AND m.role = 'owner'
+           ORDER BY m.created_at
+           LIMIT 1`,
       [o],
     );
     if (!owner) return c.json({ error: "La propiedad no tiene un contacto" }, 400);

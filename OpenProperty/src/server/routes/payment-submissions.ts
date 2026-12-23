@@ -247,7 +247,7 @@ export function mountPaymentSubmissionRoutes(app: Hono<AppEnv>) {
       c,
       `SELECT key, value FROM settings
        WHERE organization_id = $1 AND key = ANY($2::text[])`,
-      [orgId(c), ["bank_account", "bank_clabe"]],
+      [orgId(c), ["bank_account"]],
     );
     let rawText = "";
     try {

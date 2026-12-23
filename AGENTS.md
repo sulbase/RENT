@@ -11,13 +11,15 @@ Léelo antes de tocar código. El historial completo (fases cerradas, Condo, Jev
 | Base de datos | Supabase Postgres (plan Free) + Drizzle; esquema en `src/db/schema.ts` |
 | Conexión | Hyperdrive en producción (origen directo 5432); `DATABASE_URL` pooler 6543 como respaldo y en local. Nunca un pool persistente |
 | Archivos | R2 (binding `FILES`), bucket privado, descarga siempre por el Worker. No Supabase Storage |
-| Firma | firma.dev (webhook HMAC en `/api/webhooks/firma`); el PDF firmado se archiva en R2 |
+| Firma | **Pausado `firma.dev`** (oculto en UI para Ecuador). El arrendador sube el PDF firmado (escaneado/notarizado o firmado fuera con FirmaEC) a R2 vía `documents` (`signed_lease`) |
 | Frontend | SPA Vite + React en `/app/*` (privada, `noindex`); landing pre-renderizada con React Router v7 en `/`. No Remix |
 | Auth y permisos | Supabase Auth + JWT en el Worker; `memberships` con rol (`owner`, `manager`, `staff`, `viewer`); RLS aplazado |
 | Dominio | `https://rent.sulbase.com` (canónico); `workers.dev` redirige ahí (`CANONICAL_REDIRECT = "true"`) |
-| Producto | Marca **RENT**; español y sistema métrico; moneda por organización (MXN por defecto) |
+| Producto | Marca **RENT**; español, Ecuador: solo **USD** y **m²**, zona horaria `America/Guayaquil` por defecto |
 | Mensajería | Correo interno tipo hilos (miembros + inquilinos); alertas automáticas en `notifications`. Sin SMTP propio |
-| Pagos desde el portal | Comprobantes aprobados por el equipo. PayPhone después, con cuenta por organización (§6) |
+| Pagos desde el portal | Comprobantes aprobados por el equipo. PayPhone después, con cuenta por organización (§7) |
+| Entornos | **Ahora:** local con Postgres propio + prod en la nube. **Staging:** solo cuando haya clientes reales (§5) |
+| Secretos (fuente de verdad) | **1Password** + CLI `op` (`inject` / `run`). No rellenar credenciales a mano en `.env` commiteable (§5) |
 
 ## 2. Reglas de trabajo
 
@@ -25,9 +27,9 @@ Léelo antes de tocar código. El historial completo (fases cerradas, Condo, Jev
 - **Todo entra por PR** con revisión humana. La IA propone, el humano aprueba. No hacer commit ni merge sin que el usuario lo pida.
 - **Deploy:** solo GitHub Actions (`.github/workflows/ci.yml`): PR → `verify` + `preview`; push a `main` → `verify` + `deploy`. No usar Workers Builds.
 - **CI:** typecheck, `biome` en `src/server`, tests (vitest), build, gitleaks.
-- **Secretos:** solo `wrangler secret put` o secrets de GitHub. Worker: `DATABASE_URL`, `SUPABASE_JWT_SECRET` (y luego `FIRMA_*`). Nunca en el repo ni en el cliente.
-- **Migraciones:** `pnpm db:pg:generate` (Drizzle, `.env` con puerto 5432) y se aplican fuera del Worker con `pnpm db:pg:migrate`. **Hasta el lanzamiento, dev, lab y producción comparten la misma base:** un asistente no aplica migraciones ni SQL destructivo sin confirmación explícita. Aplicar la migración **antes** de desplegar código que la usa.
-- **Local con auth real:** en `OpenProperty/`, `.env` + `.env.local`, `pnpm dev:auth` → `http://localhost:5173/app`.
+- **Secretos:** viven en **1Password**; en máquina y CI se materializan con `op` (ver §5). En Cloudflare: `wrangler secret put`; en GitHub: Actions secrets. Worker: `DATABASE_URL`, `SUPABASE_JWT_SECRET` (y luego `FIRMA_*`). Nunca en el repo ni en el cliente.
+- **Migraciones:** `pnpm db:pg:generate` (Drizzle, `DATABASE_URL` puerto **5432**) y se aplican fuera del Worker con `pnpm db:pg:migrate`. **Local** migra contra Postgres Docker; **prod** contra Supabase de producción. Un asistente no aplica migraciones ni SQL destructivo sin confirmación explícita. Aplicar la migración **antes** de desplegar código que la usa.
+- **Local con auth real:** `pnpm dev:auth` en `OpenProperty/` usa `op run` (`.env.op`) + `.dev.vars` generado; **no** mantener `.env` a mano. Opcional `.env.local` solo para overrides no secretos. **No** apuntar `DATABASE_URL` local al Postgres de producción.
 - **Windows:** `core.autocrlf` deja CRLF en local; `biome` falla en archivos no tocados. Formatear solo lo que cambias (`pnpm exec biome format --write <archivos>`); CI ve LF.
 
 ## 3. Arquitectura que no hay que romper
@@ -46,20 +48,51 @@ Léelo antes de tocar código. El historial completo (fases cerradas, Condo, Jev
 
 - Site URL `https://rent.sulbase.com/app`; Redirect URLs `https://rent.sulbase.com/**` y `http://localhost:5173/**`. CI fija `VITE_AUTH_REDIRECT_URL=https://rent.sulbase.com/app`.
 - Plantillas de correo en español versionadas en `OpenProperty/docs/email-templates/` (pegar en Authentication → Emails → Templates).
-- Plan Free: sin backups automáticos; pausa tras una semana sin actividad. Antes del lanzamiento, un segundo proyecto Free solo para producción.
+- Plan Free: sin backups automáticos; pausa tras una semana sin actividad. Antes del lanzamiento, un segundo proyecto Free solo para producción (datos reales), sin mezclar con la BD local.
 
-## 5. Pendiente
+## 5. Entornos y secretos (plan acordado)
 
-- [ ] Secretos de firma.dev (`FIRMA_API_KEY`, `FIRMA_WEBHOOK_SECRET`) y registro del webhook en `https://rent.sulbase.com/api/webhooks/firma`
+### Entornos
+
+| Fase | Local | Staging | Producción |
+|------|--------|---------|------------|
+| **Ahora** | Postgres en Docker + Supabase **lab** (auth); R2 dev (`rent-files-dev`) | *No montar todavía* | `rent.sulbase.com` — Worker `rent`, Hyperdrive, Supabase actual |
+| **Con clientes** | Igual | `staging.rent.sulbase.com`, Worker propio, Supabase **staging**, R2 staging | Supabase **prod** dedicado (2.º proyecto Free), datos reales aislados |
+
+Misma app y mismas migraciones Drizzle en todos; cambian URL, bindings y credenciales. El preview de PR en CI no sustituye staging (y no debe usar la BD de prod para pruebas destructivas).
+
+**Local (próximo paso operativo):** contenedor Postgres 16 en `:5433` (`docker-compose.yml` mapea `5433:5432`), `DATABASE_URL` → `127.0.0.1:5433`, migrar con `pnpm db:pg:migrate` o `pnpm db:local:migrate`, `pnpm dev:auth`. Auth: proyecto Supabase de laboratorio con `http://localhost:5173/**` en Redirect URLs.
+
+**Staging (aplazado):** segundo Worker + Hyperdrive + subdominio + segundo proyecto Supabase cuando empiece operación con clientes; migrate/deploy staging antes que prod.
+
+### 1Password y `op`
+
+- **Fuente de verdad:** ítems del vault por entorno (sugerido: `RENT/local`, `RENT/production`; más adelante `RENT/staging`).
+- **No commitear:** `.env`, `.env.local`, `.dev.vars` (gitignored).
+- **Plantillas en repo:** `OpenProperty/.env.op`, `OpenProperty/.dev.vars.op` (mismo patrón que tecnoquito `apps/worker/.dev.vars.op`); guía en `OpenProperty/1password.md`.
+- **Flujo local habitual:** `pnpm dev:auth` (`op run` + solo `.dev.vars` en disco, como tecnoquito). `pnpm run env:pull` = `op inject` de `.dev.vars.op`. Ver `OpenProperty/1password.md`.
+  - Vault **RENT**; ítem `rent-worker (local)`; `ci` para token Cloudflare.
+  - Migraciones: `pnpm db:pg:migrate` con `DATABASE_URL` local (`:5433`) ya en el entorno.
+- **Prod / GitHub / Wrangler:** copiar desde 1Password a `wrangler secret put` y a secrets de Actions; la IA no escribe secretos en archivos.
+
+Los scripts (`prepare-local-auth`, `dev-api.mjs`, `drizzle.config.ts`) siguen leyendo variables de entorno; adoptar `op` es flujo del equipo, sin obligar cambios de código.
+
+## 6. Pendiente
+
+- [ ] Vault **RENT** en 1Password + ítems `rent-worker (local)`, `ci`, `rent-worker (production)`
+- [ ] Postgres local (Docker) y `pnpm dev:auth` probado tras `env:pull`
+- [ ] Ítem `rent-worker (production)` + `secrets:sync-prod` (o CI con `load-secrets-action`)
+- [ ] ~~Secretos de firma.dev (`FIRMA_API_KEY`, `FIRMA_WEBHOOK_SECRET`)~~ *(pausado para Ecuador: se usa subida de PDF firmado a R2; tablas mantenidas sin borrar)*
 - [ ] Validar el JSON-LD de la landing con un validador público
 - [ ] Restauración probada desde `db dump` (`OpenProperty/docs/db-backup-restore.md`)
 - [ ] Prueba de carga básica (`OpenProperty/docs/load-test.md`); revisar rate limiting y validación
-- [ ] Segundo proyecto Supabase para producción antes de datos reales
+- [ ] Segundo proyecto Supabase para **producción** antes de datos reales (local ya separado en Docker)
+- [ ] **Después (clientes):** entorno staging (Worker, dominio, Supabase, R2, CI)
 - [ ] Alertas de costo y errores en Cloudflare (hoy bastan GitHub + Slack)
 - [ ] SMTP propio en Supabase con dominio verificado y remitente "RENT · Sulbase"
 - [ ] Después: páginas públicas (precios, legal), OpenAPI solo si hay integradores, funciones inspiradas en Condo
 
-## 6. PayPhone (plan, sin implementar)
+## 7. PayPhone (plan, sin implementar)
 
 Pasarela de tarjetas de Ecuador ([docs.payphone.app](https://docs.payphone.app)). Verificar endpoints y campos en la documentación vigente antes de implementar.
 
