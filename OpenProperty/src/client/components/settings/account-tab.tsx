@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ecuadorBankOptions } from "../../../shared/ecuador-banks";
 import { DeleteAccountCard } from "./delete-account-card";
+import { MfaCard } from "./mfa-card";
 
 export function AccountTab() {
   const auth = useAuth();
@@ -175,6 +176,7 @@ export function AccountTab() {
         </Button>
       </Card>
 
+      <MfaCard />
       <DeleteAccountCard />
 
       {feedbackKey !== "password" && notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
