@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import type { AppEnv } from "../env";
+import { allowedPropertyIds } from "../auth/property-scope";
 import { get, normalizeRows, orgId, query, type SqlParam } from "../pg";
 
 export function mountDashboardRoutes(app: Hono<AppEnv>) {
@@ -13,7 +14,57 @@ export function mountDashboardRoutes(app: Hono<AppEnv>) {
       lastPeriods.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`);
     }
     const prevPeriod = lastPeriods[lastPeriods.length - 2] ?? periodNow;
+    const monthFmt = new Intl.DateTimeFormat("es-EC", { month: "short", timeZone: "UTC" });
     const o = orgId(c);
+    const allowed = await allowedPropertyIds(c);
+
+    if (allowed !== null && allowed.length === 0) {
+      return c.json({
+        period: periodNow,
+        properties: 0,
+        units: 0,
+        occupied: 0,
+        vacant: 0,
+        turnover: 0,
+        unavailable: 0,
+        occupancy_rate: 0,
+        active_leases: 0,
+        upcoming_move_outs: 0,
+        month_outstanding: 0,
+        month_collected: 0,
+        prev_month_collected: 0,
+        prev_month_outstanding: 0,
+        monthly_revenue: lastPeriods.map((period) => {
+          const [y, m] = period.split("-").map(Number);
+          return {
+            period,
+            label: monthFmt.format(new Date(Date.UTC(y, m - 1, 1))).replace(/\./g, ""),
+            billed: 0,
+            collected: 0,
+          };
+        }),
+        overdue_total: 0,
+        overdue_count: 0,
+        open_work_orders: 0,
+        urgent_work_orders: 0,
+        recent_work_orders: [],
+        upcoming_expirations: [],
+      });
+    }
+
+    const scoped = allowed !== null;
+    const propFilter = scoped ? "AND id = ANY($2::uuid[])" : "";
+    const unitPropFilter = scoped ? "AND property_id = ANY($2::uuid[])" : "";
+    const leasePropFilter = scoped
+      ? "AND EXISTS (SELECT 1 FROM units u WHERE u.id = leases.unit_id AND u.organization_id = leases.organization_id AND u.property_id = ANY($2::uuid[]))"
+      : "";
+    const chargePropFilter = (idx: number) =>
+      scoped
+        ? `AND EXISTS (SELECT 1 FROM leases l JOIN units u ON u.id = l.unit_id AND u.organization_id = l.organization_id WHERE l.id = rent_charges.lease_id AND l.organization_id = rent_charges.organization_id AND u.property_id = ANY($${idx}::uuid[]))`
+        : "";
+    const baseParams: SqlParam[] = scoped ? [o, allowed] : [o];
+    const chargePeriodParams = (p: string): SqlParam[] => (scoped ? [o, p, allowed] : [o, p]);
+    const seriesParams: SqlParam[] = scoped ? [o, lastPeriods, allowed] : [o, lastPeriods];
 
     const safeGet = <T>(sql: string, params: SqlParam[] = [], fallback: T) =>
       get<T>(c, sql, params)
@@ -43,78 +94,78 @@ export function mountDashboardRoutes(app: Hono<AppEnv>) {
       monthlySeries,
     ] = await Promise.all([
       safeGet<{ n: number }>(
-        "SELECT COUNT(*)::int as n FROM properties WHERE organization_id = $1",
-        [o],
+        `SELECT COUNT(*)::int as n FROM properties WHERE organization_id = $1 ${propFilter}`,
+        baseParams,
         { n: 0 },
       ),
       safeGet<{ n: number }>(
-        "SELECT COUNT(*)::int as n FROM units WHERE organization_id = $1",
-        [o],
+        `SELECT COUNT(*)::int as n FROM units WHERE organization_id = $1 ${unitPropFilter}`,
+        baseParams,
         { n: 0 },
       ),
       safeGet<{ n: number }>(
-        "SELECT COUNT(*)::int as n FROM units WHERE organization_id = $1 AND status = 'occupied'",
-        [o],
+        `SELECT COUNT(*)::int as n FROM units WHERE organization_id = $1 AND status = 'occupied' ${unitPropFilter}`,
+        baseParams,
         { n: 0 },
       ),
       safeGet<{ n: number }>(
-        "SELECT COUNT(*)::int as n FROM units WHERE organization_id = $1 AND status = 'vacant'",
-        [o],
+        `SELECT COUNT(*)::int as n FROM units WHERE organization_id = $1 AND status = 'vacant' ${unitPropFilter}`,
+        baseParams,
         { n: 0 },
       ),
       safeGet<{ n: number }>(
-        "SELECT COUNT(*)::int as n FROM units WHERE organization_id = $1 AND status = 'turnover'",
-        [o],
+        `SELECT COUNT(*)::int as n FROM units WHERE organization_id = $1 AND status = 'turnover' ${unitPropFilter}`,
+        baseParams,
         { n: 0 },
       ),
       safeGet<{ n: number }>(
-        "SELECT COUNT(*)::int as n FROM units WHERE organization_id = $1 AND status = 'unavailable'",
-        [o],
+        `SELECT COUNT(*)::int as n FROM units WHERE organization_id = $1 AND status = 'unavailable' ${unitPropFilter}`,
+        baseParams,
         { n: 0 },
       ),
       safeGet<{ n: number }>(
-        "SELECT COUNT(*)::int as n FROM leases WHERE organization_id = $1 AND status = 'active'",
-        [o],
+        `SELECT COUNT(*)::int as n FROM leases WHERE organization_id = $1 AND status = 'active' ${leasePropFilter}`,
+        baseParams,
         { n: 0 },
       ),
       safeGet<{ n: number }>(
-        "SELECT COUNT(*)::int as n FROM leases WHERE organization_id = $1 AND status = 'active' AND end_date <= CURRENT_DATE + interval '30 days'",
-        [o],
+        `SELECT COUNT(*)::int as n FROM leases WHERE organization_id = $1 AND status = 'active' AND end_date <= CURRENT_DATE + interval '30 days' ${leasePropFilter}`,
+        baseParams,
         { n: 0 },
       ),
       safeGet<{ total: string }>(
-        "SELECT COALESCE(SUM(amount - amount_paid), 0) as total FROM rent_charges WHERE organization_id = $1 AND period = $2 AND status != 'waived'",
-        [o, periodNow],
+        `SELECT COALESCE(SUM(amount - amount_paid), 0) as total FROM rent_charges WHERE organization_id = $1 AND period = $2 AND status != 'waived' ${chargePropFilter(3)}`,
+        chargePeriodParams(periodNow),
         { total: "0" },
       ),
       safeGet<{ total: string }>(
-        "SELECT COALESCE(SUM(amount_paid), 0) as total FROM rent_charges WHERE organization_id = $1 AND period = $2",
-        [o, periodNow],
+        `SELECT COALESCE(SUM(amount_paid), 0) as total FROM rent_charges WHERE organization_id = $1 AND period = $2 ${chargePropFilter(3)}`,
+        chargePeriodParams(periodNow),
         { total: "0" },
       ),
       safeGet<{ total: string }>(
-        "SELECT COALESCE(SUM(amount_paid), 0) as total FROM rent_charges WHERE organization_id = $1 AND period = $2",
-        [o, prevPeriod],
+        `SELECT COALESCE(SUM(amount_paid), 0) as total FROM rent_charges WHERE organization_id = $1 AND period = $2 ${chargePropFilter(3)}`,
+        chargePeriodParams(prevPeriod),
         { total: "0" },
       ),
       safeGet<{ total: string }>(
-        "SELECT COALESCE(SUM(amount - amount_paid), 0) as total FROM rent_charges WHERE organization_id = $1 AND period = $2 AND status != 'waived'",
-        [o, prevPeriod],
+        `SELECT COALESCE(SUM(amount - amount_paid), 0) as total FROM rent_charges WHERE organization_id = $1 AND period = $2 AND status != 'waived' ${chargePropFilter(3)}`,
+        chargePeriodParams(prevPeriod),
         { total: "0" },
       ),
       safeGet<{ total: string; n: number }>(
-        "SELECT COALESCE(SUM(amount - amount_paid), 0) as total, COUNT(*)::int as n FROM rent_charges WHERE organization_id = $1 AND due_date < CURRENT_DATE AND amount_paid < amount AND status != 'waived'",
-        [o],
+        `SELECT COALESCE(SUM(amount - amount_paid), 0) as total, COUNT(*)::int as n FROM rent_charges WHERE organization_id = $1 AND due_date < CURRENT_DATE AND amount_paid < amount AND status != 'waived' ${chargePropFilter(2)}`,
+        baseParams,
         { total: "0", n: 0 },
       ),
       safeGet<{ n: number }>(
-        "SELECT COUNT(*)::int as n FROM work_orders WHERE organization_id = $1 AND status NOT IN ('completed', 'cancelled')",
-        [o],
+        `SELECT COUNT(*)::int as n FROM work_orders WHERE organization_id = $1 AND status NOT IN ('completed', 'cancelled') ${unitPropFilter}`,
+        baseParams,
         { n: 0 },
       ),
       safeGet<{ n: number }>(
-        "SELECT COUNT(*)::int as n FROM work_orders WHERE organization_id = $1 AND priority = 'urgent' AND status NOT IN ('completed', 'cancelled')",
-        [o],
+        `SELECT COUNT(*)::int as n FROM work_orders WHERE organization_id = $1 AND priority = 'urgent' AND status NOT IN ('completed', 'cancelled') ${unitPropFilter}`,
+        baseParams,
         { n: 0 },
       ),
       safeQuery<{
@@ -130,10 +181,10 @@ export function mountDashboardRoutes(app: Hono<AppEnv>) {
        FROM work_orders w
        LEFT JOIN properties p ON p.id = w.property_id AND p.organization_id = w.organization_id
        LEFT JOIN units u ON u.id = w.unit_id AND u.organization_id = w.organization_id
-       WHERE w.organization_id = $1 AND w.status NOT IN ('completed', 'cancelled')
+       WHERE w.organization_id = $1 AND w.status NOT IN ('completed', 'cancelled') ${scoped ? "AND w.property_id = ANY($2::uuid[])" : ""}
        ORDER BY CASE w.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, w.created_at DESC
        LIMIT 6`,
-        [o],
+        baseParams,
       ),
       safeQuery<{
         id: string;
@@ -150,23 +201,22 @@ export function mountDashboardRoutes(app: Hono<AppEnv>) {
        LEFT JOIN tenants t ON t.id = l.primary_tenant_id AND t.organization_id = l.organization_id
        LEFT JOIN units u ON u.id = l.unit_id AND u.organization_id = l.organization_id
        LEFT JOIN properties p ON p.id = u.property_id AND p.organization_id = u.organization_id
-       WHERE l.organization_id = $1 AND l.status = 'active' AND l.end_date <= CURRENT_DATE + interval '120 days'
+       WHERE l.organization_id = $1 AND l.status = 'active' AND l.end_date <= CURRENT_DATE + interval '120 days' ${scoped ? "AND u.property_id = ANY($2::uuid[])" : ""}
        ORDER BY l.end_date ASC LIMIT 6`,
-        [o],
+        baseParams,
       ),
       safeQuery<{ period: string; billed: string; collected: string }>(
         `SELECT period,
                 COALESCE(SUM(CASE WHEN status != 'waived' THEN amount ELSE 0 END), 0)::text AS billed,
                 COALESCE(SUM(amount_paid), 0)::text AS collected
          FROM rent_charges
-         WHERE organization_id = $1 AND period = ANY($2::text[])
+         WHERE organization_id = $1 AND period = ANY($2::text[]) ${chargePropFilter(3)}
          GROUP BY period`,
-        [o, lastPeriods],
+        seriesParams,
       ),
     ]);
 
     const seriesMap = new Map(monthlySeries.map((row) => [row.period, row]));
-    const monthFmt = new Intl.DateTimeFormat("es-EC", { month: "short", timeZone: "UTC" });
     const monthlyRevenue = lastPeriods.map((period) => {
       const [y, m] = period.split("-").map(Number);
       const label = monthFmt.format(new Date(Date.UTC(y, m - 1, 1))).replace(/\./g, "");

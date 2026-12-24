@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Receipt, Sparkles } from "lucide-react";
 import { useApp } from "@/context";
+import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/api";
 import { addMonths, cn, currentPeriod, formatDate, formatMoney, formatPeriod } from "@/lib/utils";
 import { ConfirmDelete } from "@/components/ui/alert-dialog";
@@ -26,6 +27,9 @@ const CHARGE_STATUSES: ChargeStatus[] = ["open", "partial", "paid", "overdue", "
 
 export function RentPage() {
   const app = useApp();
+  const { role } = useAuth();
+  const canEdit = role !== "viewer";
+  const canGenerate = role === "owner" || role === "manager";
   const [period, setPeriod] = useState<string>(currentPeriod());
   const [propertyFilter, setPropertyFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"all" | ChargeStatus>("all");
@@ -126,7 +130,7 @@ export function RentPage() {
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
-          {charges.length > 0 || filtersActive ? (
+          {canGenerate && (charges.length > 0 || filtersActive) ? (
             <Button onClick={generate} disabled={generating}>
               <Sparkles className="h-4 w-4" /> Generar cargos
             </Button>
@@ -197,7 +201,7 @@ export function RentPage() {
                 ? "Prueba otra propiedad o estado, o limpia los filtros."
                 : "Genera los cargos de los contratos activos de este mes."}
             </p>
-            {filtersActive ? null : (
+            {filtersActive || !canGenerate ? null : (
               <Button className="mt-2" onClick={generate} disabled={generating}>
                 <Sparkles className="size-4" /> Generar cargos
               </Button>
@@ -257,7 +261,7 @@ export function RentPage() {
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap items-center gap-1">
-                          {c.status !== "paid" && c.status !== "waived" && (
+                          {canEdit && c.status !== "paid" && c.status !== "waived" && (
                             <>
                               <Button size="sm" variant="outline" onClick={() => setPaymentTarget(c)}>
                                 Registrar pago

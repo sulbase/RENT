@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CircleAlert, Plus, Wrench } from "lucide-react";
 import { useApp } from "@/context";
+import { useAuth } from "@/hooks/use-auth";
 import { cn, formatDate, formatMoney } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,8 @@ export const STATUS_VARIANT: Record<string, "default" | "secondary" | "outline" 
 
 export function MaintenancePage() {
   const app = useApp();
+  const { role } = useAuth();
+  const canEdit = role !== "viewer";
   const [orders, setOrders] = useState<WorkOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<WorkOrderStatus | "open_all" | "all">("open_all");
@@ -78,7 +81,7 @@ export function MaintenancePage() {
           )}
         </>}
       actions={
-        filtered.length > 0 ? (
+        filtered.length > 0 && canEdit ? (
           <Button onClick={() => { setEditing(undefined); setDialogOpen(true); }}>
             <Plus className="h-4 w-4" /> Nueva orden
           </Button>
@@ -106,7 +109,7 @@ export function MaintenancePage() {
             <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
               {orders.length === 0 ? "Registra reparaciones y trabajos de las propiedades." : "Ninguna orden coincide con este filtro."}
             </p>
-            {orders.length === 0 && (
+            {orders.length === 0 && canEdit && (
               <Button className="mt-2" onClick={() => { setEditing(undefined); setDialogOpen(true); }}>
                 <Plus className="mr-1 h-4 w-4" /> Nueva orden
               </Button>

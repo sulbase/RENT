@@ -108,5 +108,23 @@ export const authMiddleware = factory.createMiddleware(async (c, next) => {
     return c.json({ error: "Insufficient permissions" }, 403);
   }
 
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && tenant.role === "staff") {
+    const assigned = await c
+      .get("sql")
+      .unsafe(
+        `SELECT 1 FROM member_properties WHERE organization_id = $1::uuid AND user_id = $2::uuid LIMIT 1`,
+        [tenant.organizationId, user.sub],
+      );
+    if (!assigned.length) {
+      return c.json(
+        {
+          error:
+            "No tienes propiedades asignadas. Pide al propietario o administrador que te asigne al menos una.",
+        },
+        403,
+      );
+    }
+  }
+
   return next();
 });

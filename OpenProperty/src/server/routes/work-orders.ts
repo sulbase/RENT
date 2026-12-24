@@ -13,6 +13,7 @@ import {
   uuidParam,
   type SqlParam,
 } from "../pg";
+import { allowedPropertyIds, canAccessEntity, canAccessProperty } from "../auth/property-scope";
 import { parseJson } from "../validation";
 
 export function mountWorkOrdersRoutes(app: Hono<AppEnv>) {
@@ -46,13 +47,37 @@ export function mountWorkOrdersRoutes(app: Hono<AppEnv>) {
   WHERE w.organization_id = $1 ${where}`;
   }
 
+  app.use("/api/work-orders/:id", async (c, next) => {
+    const id = uuidParam(c.req.param("id"));
+    if (id && !(await canAccessEntity(c, "work_order", id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    return next();
+  });
+  app.use("/api/work-orders/:id/*", async (c, next) => {
+    const id = uuidParam(c.req.param("id"));
+    if (id && !(await canAccessEntity(c, "work_order", id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    return next();
+  });
+
   app.get("/api/work-orders", async (c) => {
     const o = orgId(c);
+    const allowed = await allowedPropertyIds(c);
+    if (allowed !== null && allowed.length === 0) return c.json({ work_orders: [] });
     const status = c.req.query("status");
     const propertyId = uuidParam(c.req.query("property_id"));
+    if (propertyId && allowed !== null && !allowed.includes(propertyId)) {
+      return c.json({ work_orders: [] });
+    }
     const filters: string[] = [];
     const params: SqlParam[] = [o];
     let n = 2;
+    if (allowed !== null) {
+      filters.push(`w.property_id = ANY($${n++}::uuid[])`);
+      params.push(allowed);
+    }
     if (status) {
       filters.push(`w.status = $${n++}`);
       params.push(status);
@@ -76,6 +101,10 @@ export function mountWorkOrdersRoutes(app: Hono<AppEnv>) {
     const parsed = await parseJson(c, WorkOrderInput);
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const d = parsed.data;
+    const allowed = await allowedPropertyIds(c);
+    if (allowed !== null && (!d.property_id || !allowed.includes(d.property_id))) {
+      return c.json({ error: "No tienes acceso a esta propiedad" }, 403);
+    }
     const o = orgId(c);
     const inserted = await get<{ id: string }>(
       c,
@@ -108,6 +137,9 @@ export function mountWorkOrdersRoutes(app: Hono<AppEnv>) {
     const parsed = await parseJson(c, WorkOrderInput.partial());
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const data = { ...parsed.data };
+    if (data.property_id !== undefined && !(await canAccessProperty(c, data.property_id))) {
+      return c.json({ error: "No tienes acceso a esta propiedad" }, 403);
+    }
     if (data.cost !== undefined && data.cost !== null)
       data.cost = String(data.cost) as unknown as number;
     const { sets, params, next } = buildUpdate(data as Record<string, unknown>);

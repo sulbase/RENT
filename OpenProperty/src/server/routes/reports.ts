@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../env";
+import { allowedPropertyIds } from "../auth/property-scope";
 import { orgId, query, type SqlParam } from "../pg";
 import { periodSchema } from "../schemas/common";
 import { parseQuery } from "../validation";
@@ -16,13 +17,45 @@ export function mountReportsRoutes(app: Hono<AppEnv>) {
     const q = parseQuery(c, ReportsQuery);
     if (!q.ok) return c.json({ error: q.error }, 400);
     const o = orgId(c);
+    const allowed = await allowedPropertyIds(c);
+    if (allowed !== null && allowed.length === 0) {
+      return c.json({
+        income: {
+          billed: 0,
+          collected: 0,
+          pending: 0,
+          overdue: 0,
+          waived: 0,
+          by_kind: { rent: 0, parking: 0, late_fee: 0 },
+          rows: [],
+        },
+        delinquency: [],
+        occupancy: {
+          total: 0,
+          occupied: 0,
+          vacant: 0,
+          turnover: 0,
+          unavailable: 0,
+          occupancy_rate: 0,
+          potential_lost_rent: 0,
+        },
+        expiring_leases: [],
+      });
+    }
     const period = q.data.period;
     const propertyId = q.data.property_id;
+    if (propertyId && allowed !== null && !allowed.includes(propertyId)) {
+      return c.json({ error: "No tienes acceso a esta propiedad" }, 403);
+    }
     const expiringDays = q.data.expiring_days ?? 120;
 
     const chargeFilters: string[] = [];
     const chargeParams: SqlParam[] = [o];
     let idx = 2;
+    if (allowed !== null) {
+      chargeFilters.push(`p.id = ANY($${idx++}::uuid[])`);
+      chargeParams.push(allowed);
+    }
     if (period) {
       chargeFilters.push(`c.period = $${idx++}`);
       chargeParams.push(period);

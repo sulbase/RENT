@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useApp } from "@/context";
+import { useAuth } from "@/hooks/use-auth";
 import { cn, colorClasses } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,6 +49,8 @@ function categoryLabel(value: string) {
 
 export function VendorsPage() {
   const app = useApp();
+  const { role } = useAuth();
+  const canEdit = role !== "viewer";
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Vendor | undefined>(undefined);
 
@@ -61,7 +64,7 @@ export function VendorsPage() {
       title="Proveedores"
       meta="Plomeros, electricistas y otros servicios"
       actions={
-        app.vendors.length > 0 ? (
+        app.vendors.length > 0 && canEdit ? (
           <Button onClick={startCreate}>
             <Plus className="h-4 w-4" /> Nuevo proveedor
           </Button>
@@ -74,9 +77,11 @@ export function VendorsPage() {
           <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
             Registra a quienes hacen el mantenimiento de las propiedades.
           </p>
-          <Button className="mt-2" onClick={startCreate}>
-            <Plus className="size-4" /> Nuevo proveedor
-          </Button>
+          {canEdit && (
+            <Button className="mt-2" onClick={startCreate}>
+              <Plus className="size-4" /> Nuevo proveedor
+            </Button>
+          )}
         </div>
       ) : (
         <Card>
@@ -96,9 +101,11 @@ export function VendorsPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant="neutral">{categoryLabel(v.category)}</Badge>
-                    <Button size="icon" variant="ghost" aria-label={`Editar ${v.name}`} onClick={() => { setEditing(v); setOpen(true); }}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
+                    {canEdit && (
+                      <Button size="icon" variant="ghost" aria-label={`Editar ${v.name}`} onClick={() => { setEditing(v); setOpen(true); }}>
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    )}
                   </div>
                 </li>
               );

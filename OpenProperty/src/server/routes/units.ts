@@ -14,6 +14,7 @@ import {
   type SqlParam,
 } from "../pg";
 import { assertCanAddUnit } from "../org-limit";
+import { allowedPropertyIds, canAccessProperty } from "../auth/property-scope";
 import { parseJson } from "../validation";
 import { manualUnitStatusError } from "../../shared/lease-unit";
 import {
@@ -90,11 +91,20 @@ export function mountUnitsRoutes(app: Hono<AppEnv>) {
 
   app.get("/api/units", async (c) => {
     const o = orgId(c);
+    const allowed = await allowedPropertyIds(c);
+    if (allowed !== null && allowed.length === 0) return c.json({ units: [] });
     const propertyId = uuidParam(c.req.query("property_id"));
+    if (propertyId && allowed !== null && !allowed.includes(propertyId)) {
+      return c.json({ units: [] });
+    }
     const status = c.req.query("status");
     const where: string[] = [];
     const params: SqlParam[] = [o];
     let n = 2;
+    if (allowed !== null) {
+      where.push(`u.property_id = ANY($${n++}::uuid[])`);
+      params.push(allowed);
+    }
     if (propertyId) {
       where.push(`u.property_id = $${n++}`);
       params.push(propertyId);
@@ -114,6 +124,9 @@ export function mountUnitsRoutes(app: Hono<AppEnv>) {
     const o = orgId(c);
     const row = await get(c, `${unitSelectSql("AND u.id = $2")}`, [o, id]);
     if (!row) return c.json({ error: "Not found" }, 404);
+    if (!(await canAccessProperty(c, String((row as Record<string, unknown>).property_id ?? "")))) {
+      return c.json({ error: "Not found" }, 404);
+    }
     return c.json({ unit: normalizeRow(row as Record<string, unknown>) });
   });
 
@@ -123,6 +136,9 @@ export function mountUnitsRoutes(app: Hono<AppEnv>) {
     const d = parsed.data;
     const o = orgId(c);
     const status = d.status ?? "vacant";
+    if (!(await canAccessProperty(c, d.property_id))) {
+      return c.json({ error: "No tienes acceso a esta propiedad" }, 403);
+    }
     const statusError = manualUnitStatusError(status, "create");
     if (statusError) return c.json({ error: statusError }, 400);
     const accepted = acceptUnitType(d.unit_type ?? "departamento", await extraUnitTypes(c));

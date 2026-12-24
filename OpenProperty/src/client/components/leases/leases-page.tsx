@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ClipboardList, Plus, Search } from "lucide-react";
 import { useApp } from "@/context";
+import { useAuth } from "@/hooks/use-auth";
 import { daysBetween, formatDate, formatMoney, toIsoDate } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,8 @@ const STATUS_TONE: Record<string, string> = {
 
 export function LeasesPage({ navigate }: { navigate: (to: string) => void }) {
   const app = useApp();
+  const { role } = useAuth();
+  const canEdit = role !== "viewer";
   const [leases, setLeases] = useState<Lease[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<LeaseStatus | "all">("active");
@@ -58,7 +61,7 @@ export function LeasesPage({ navigate }: { navigate: (to: string) => void }) {
       title="Contratos"
       meta={`${leases.length} en total · ${leases.filter((l) => l.status === "active").length} activos`}
       actions={
-        leases.length > 0 ? (
+        leases.length > 0 && canEdit ? (
           <Button onClick={() => setDialogOpen(true)}>
             <Plus className="h-4 w-4" /> Nuevo contrato
           </Button>
@@ -88,7 +91,7 @@ export function LeasesPage({ navigate }: { navigate: (to: string) => void }) {
             <ClipboardList className="size-7 text-faint" aria-hidden />
             <p className="font-medium">No hay contratos</p>
             <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">{leases.length === 0 ? "Crea el primer contrato para empezar a cobrar renta." : "Prueba otro filtro."}</p>
-            {leases.length === 0 && (
+            {leases.length === 0 && canEdit && (
               <Button className="mt-2" onClick={() => setDialogOpen(true)}>
                 <Plus className="mr-1 h-4 w-4" /> Nuevo contrato
               </Button>

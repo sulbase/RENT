@@ -211,6 +211,12 @@ function createStore() {
           period: charges.find((charge) => charge.id === row.charge_id)?.period ?? "",
         }));
     }
+    if (text.includes("FROM member_properties")) {
+      return [{ property_id: "50000000-0000-4000-8000-000000000001" }];
+    }
+    if (text.includes("FROM payment_submissions s") && text.includes("JOIN rent_charges rc")) {
+      return submissions.some((row) => row.id === params[0] && params[1] === ORG) ? [{ ok: 1 }] : [];
+    }
     if (text.includes("FROM payment_submissions") && text.includes("FOR UPDATE")) {
       const row = submissions.find((item) => item.id === params[0] && params[1] === ORG);
       return row ? [row] : [];

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Context, Hono } from "hono";
+import { allowedPropertyIds, canAccessSubmission } from "../auth/property-scope";
 import { createIpRateLimit } from "../auth/rate-limit";
 import {
   buildObjectKey,
@@ -690,14 +691,18 @@ export function mountPaymentSubmissionRoutes(app: Hono<AppEnv>) {
   app.get("/api/payment-submissions", async (c) => {
     const parsed = parseQuery(c, ListQuery);
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+    const allowed = await allowedPropertyIds(c);
+    if (allowed !== null && allowed.length === 0) return c.json({ submissions: [] });
     const status = parsed.data.status ?? "pending";
+    const scopeSql = allowed !== null ? "AND p.id = ANY($3::uuid[])" : "";
+    const params: SqlParam[] = allowed !== null ? [orgId(c), status, allowed] : [orgId(c), status];
     const rows = await query(
       c,
       `${STAFF_SELECT}
-       WHERE s.organization_id = $1 AND ($2 = 'all' OR s.status::text = $2)
+       WHERE s.organization_id = $1 AND ($2 = 'all' OR s.status::text = $2) ${scopeSql}
        ORDER BY ${status === "pending" ? "c.period ASC, s.created_at ASC" : "s.created_at DESC"}
        LIMIT 200`,
-      [orgId(c), status],
+      params,
     );
     return c.json({ submissions: normalizeRows(rows) });
   });
@@ -705,6 +710,7 @@ export function mountPaymentSubmissionRoutes(app: Hono<AppEnv>) {
   app.post("/api/payment-submissions/:id/approve", async (c) => {
     const id = uuidParam(c.req.param("id"));
     if (!id) return c.json({ error: "Invalid ID" }, 400);
+    if (!(await canAccessSubmission(c, id))) return c.json({ error: "Not found" }, 404);
     const o = orgId(c);
     const reviewer = c.get("userId");
     const outcome = await c.get("sql").begin(async (raw) => {
@@ -782,6 +788,7 @@ export function mountPaymentSubmissionRoutes(app: Hono<AppEnv>) {
   app.post("/api/payment-submissions/:id/reject", async (c) => {
     const id = uuidParam(c.req.param("id"));
     if (!id) return c.json({ error: "Invalid ID" }, 400);
+    if (!(await canAccessSubmission(c, id))) return c.json({ error: "Not found" }, 404);
     const parsed = await parseJson(c, RejectBody);
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const o = orgId(c);

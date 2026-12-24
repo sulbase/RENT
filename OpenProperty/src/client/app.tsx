@@ -125,6 +125,8 @@ function AuthenticatedShell() {
   const organizationName =
     auth.memberships.find((membership) => membership.organization_id === auth.organizationId)?.name ?? null;
   const onUnreadCount = useCallback((count: number) => setMailUnread(count > 0), []);
+  const isScopedRole = auth.role === "staff" || auth.role === "viewer";
+  const noAssignedProperties = !state.loading && isScopedRole && state.properties.length === 0;
 
   useEffect(() => {
     let stop = false;
@@ -167,6 +169,24 @@ function AuthenticatedShell() {
           {state.loading ? (
             <div className="flex flex-1 items-center justify-center text-muted-foreground">
               Cargando…
+            </div>
+          ) : noAssignedProperties && route.name !== "settings" ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+              <h1 className="text-xl font-semibold tracking-tight">Sin propiedades asignadas</h1>
+              <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
+                Aún no tienes propiedades asignadas en esta organización. Pide al propietario o
+                administrador que te asigne al menos una en{" "}
+                <strong className="font-medium text-foreground">Ajustes → Miembros</strong> para
+                habilitar el panel y las demás secciones.
+              </p>
+              <div className="mt-2 flex flex-wrap justify-center gap-2">
+                <Button type="button" onClick={() => window.location.reload()}>
+                  Actualizar
+                </Button>
+                <Button type="button" variant="outline" onClick={() => navigate("/settings")}>
+                  Ir a Ajustes
+                </Button>
+              </div>
             </div>
           ) : (
             <>

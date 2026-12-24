@@ -26,6 +26,7 @@ import {
   serializeLeaseAttachmentKinds,
 } from "../documents/lease-attachments";
 import { MAX_VEHICLES_PER_UNIT } from "../../shared/parking-charge";
+import { allowedPropertyIds, canAccessEntity, canAccessProperty } from "../auth/property-scope";
 import { parseJson } from "../validation";
 
 /** Guarantee of `months` rents, rounded to cents. */
@@ -176,14 +177,35 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
     return c.json({ kinds: normalized.kinds });
   });
 
+  app.use("/api/leases/:id", async (c, next) => {
+    const id = uuidParam(c.req.param("id"));
+    if (id && !(await canAccessEntity(c, "lease", id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    return next();
+  });
+  app.use("/api/leases/:id/*", async (c, next) => {
+    const id = uuidParam(c.req.param("id"));
+    if (id && !(await canAccessEntity(c, "lease", id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    return next();
+  });
+
   app.get("/api/leases", async (c) => {
     const o = orgId(c);
+    const allowed = await allowedPropertyIds(c);
+    if (allowed !== null && allowed.length === 0) return c.json({ leases: [] });
     const status = c.req.query("status");
     const tenantId = uuidParam(c.req.query("tenant_id"));
     const unitId = uuidParam(c.req.query("unit_id"));
     const filters: string[] = [];
     const params: SqlParam[] = [o];
     let n = 2;
+    if (allowed !== null) {
+      filters.push(`p.id = ANY($${n++}::uuid[])`);
+      params.push(allowed);
+    }
     if (status) {
       filters.push(`l.status = $${n++}`);
       params.push(status);
@@ -207,6 +229,9 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
     const o = orgId(c);
     const row = await get(c, `${leaseSelect("AND l.id = $2")}`, [o, id]);
     if (!row) return c.json({ error: "Not found" }, 404);
+    if (!(await canAccessProperty(c, String((row as Record<string, unknown>).property_id ?? "")))) {
+      return c.json({ error: "Not found" }, 404);
+    }
     return c.json({ lease: normalizeRow(row as Record<string, unknown>) });
   });
 
@@ -303,6 +328,9 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
     const parsed = await parseJson(c, LeaseInput);
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const d = parsed.data;
+    if (!(await canAccessEntity(c, "unit", d.unit_id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
     const o = orgId(c);
     const status = d.status ?? "upcoming";
     if (status !== "upcoming" && status !== "active") {
@@ -377,6 +405,9 @@ export function mountLeasesRoutes(app: Hono<AppEnv>) {
     );
     if (!existing) return c.json({ error: "Not found" }, 404);
     const nextUnit = parsed.data.unit_id ?? existing.unit_id;
+    if (parsed.data.unit_id && !(await canAccessEntity(c, "unit", parsed.data.unit_id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
     const nextStatus = parsed.data.status ?? existing.status;
     const nextTenantId =
       parsed.data.primary_tenant_id !== undefined
