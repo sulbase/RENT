@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { DeleteAccountCard } from "@/components/settings/delete-account-card";
 import { usePortal } from "./portal-context";
 import type { PortalLease } from "./portal-types";
 
@@ -102,6 +103,10 @@ export function PortalSettingsPage() {
             {phone || "—"}
             {phone ? <span className="ml-2 italic text-muted-foreground">Móvil</span> : null}
           </p>
+        </div>
+
+        <div className="mt-10">
+          <DeleteAccountCard currency={home.settings.currency} />
         </div>
       </div>
 

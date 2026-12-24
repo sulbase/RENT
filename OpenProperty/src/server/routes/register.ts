@@ -8,6 +8,7 @@ import { mountPortalRoutes } from "./portal";
 import { mountPaymentSubmissionRoutes } from "./payment-submissions";
 import { mountLeasesRoutes } from "./leases";
 import { mountRentRoutes } from "./rent";
+import { mountReportsRoutes } from "./reports";
 import { mountVendorsRoutes } from "./vendors";
 import { mountWorkOrdersRoutes } from "./work-orders";
 import { mountApplicationsRoutes } from "./applications";
@@ -34,6 +35,7 @@ export function registerApiRoutes(app: Hono<AppEnv>) {
   mountPaymentSubmissionRoutes(app);
   mountLeasesRoutes(app);
   mountRentRoutes(app);
+  mountReportsRoutes(app);
   mountVendorsRoutes(app);
   mountWorkOrdersRoutes(app);
   mountApplicationsRoutes(app);
