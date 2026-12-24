@@ -4,6 +4,7 @@ import type { AppEnv } from "../env";
 import { collectCascadeKeys, deleteR2Keys } from "../documents/storage";
 import { buildUpdate, get, normalizeRow, normalizeRows, orgId, query, run, uuidParam } from "../pg";
 import { assertCanAddProperty } from "../org-limit";
+import { allowedPropertyIds, canAccessProperty } from "../auth/property-scope";
 import { parseJson } from "../validation";
 import { isEcuadorCity, isEcuadorProvince } from "../../shared/ecuador-locations";
 import {
@@ -53,13 +54,17 @@ export function mountPropertiesRoutes(app: Hono<AppEnv>) {
 
   app.get("/api/properties", async (c) => {
     const o = orgId(c);
+    const allowed = await allowedPropertyIds(c);
+    if (allowed !== null && allowed.length === 0) return c.json({ properties: [] });
+    const scopeSql = allowed !== null ? "AND p.id = ANY($2::uuid[])" : "";
+    const params = allowed !== null ? [o, allowed] : [o];
     const rows = await query(
       c,
       `SELECT p.*,
        (SELECT COUNT(*)::int FROM units u WHERE u.property_id = p.id AND u.organization_id = p.organization_id) as unit_count,
        (SELECT COUNT(*)::int FROM units u WHERE u.property_id = p.id AND u.organization_id = p.organization_id AND u.status = 'occupied') as occupied_count
-     FROM properties p WHERE p.organization_id = $1 ORDER BY p.name`,
-      [o],
+     FROM properties p WHERE p.organization_id = $1 ${scopeSql} ORDER BY p.name`,
+      params,
     );
     return c.json({ properties: normalizeRows(rows) });
   });
@@ -67,6 +72,7 @@ export function mountPropertiesRoutes(app: Hono<AppEnv>) {
   app.get("/api/properties/:id", async (c) => {
     const id = uuidParam(c.req.param("id"));
     if (!id) return c.json({ error: "Invalid ID" }, 400);
+    if (!(await canAccessProperty(c, id))) return c.json({ error: "Not found" }, 404);
     const o = orgId(c);
     const row = await get(c, "SELECT * FROM properties WHERE id = $1 AND organization_id = $2", [
       id,
@@ -77,6 +83,9 @@ export function mountPropertiesRoutes(app: Hono<AppEnv>) {
   });
 
   app.post("/api/properties", async (c) => {
+    if (c.get("role") !== "owner" && c.get("role") !== "manager") {
+      return c.json({ error: "Solo propietarios o administradores pueden crear propiedades" }, 403);
+    }
     const parsed = await parseJson(c, PropertyInput);
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const d = parsed.data;
@@ -108,6 +117,7 @@ export function mountPropertiesRoutes(app: Hono<AppEnv>) {
   app.put("/api/properties/:id", async (c) => {
     const id = uuidParam(c.req.param("id"));
     if (!id) return c.json({ error: "Invalid ID" }, 400);
+    if (!(await canAccessProperty(c, id))) return c.json({ error: "Not found" }, 404);
     const parsed = await parseJson(c, PropertyInput.partial());
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const o = orgId(c);
@@ -145,6 +155,12 @@ export function mountPropertiesRoutes(app: Hono<AppEnv>) {
   app.delete("/api/properties/:id", async (c) => {
     const id = uuidParam(c.req.param("id"));
     if (!id) return c.json({ error: "Invalid ID" }, 400);
+    if (c.get("role") !== "owner" && c.get("role") !== "manager") {
+      return c.json(
+        { error: "Solo propietarios o administradores pueden eliminar propiedades" },
+        403,
+      );
+    }
     const o = orgId(c);
     const keys = await collectCascadeKeys(c, "property", id);
     const r = await run(c, "DELETE FROM properties WHERE id = $1 AND organization_id = $2", [

@@ -226,6 +226,30 @@ export const memberships = pgTable(
   ],
 );
 
+export const memberProperties = pgTable(
+  "member_properties",
+  {
+    organizationId: uuid("organization_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    propertyId: uuid("property_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.userId, table.propertyId] }),
+    foreignKey({
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.propertyId, table.organizationId],
+      foreignColumns: [properties.id, properties.organizationId],
+    }).onDelete("cascade"),
+    index("idx_member_properties_org_user").on(table.organizationId, table.userId),
+  ],
+);
+
 /**
  * Pending access keyed by email. Accepted when that address signs in
  * (`acceptPendingInvitations`); no SMTP in this phase.

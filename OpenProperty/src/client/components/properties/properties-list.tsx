@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Building2, MapPin, Plus } from "lucide-react";
 import { useApp } from "@/context";
+import { useAuth } from "@/hooks/use-auth";
 import { cn, colorClasses } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,6 +11,8 @@ import { propertyTypeLabel } from "@/lib/labels";
 
 export function PropertiesList({ navigate }: { navigate: (to: string) => void }) {
   const { properties } = useApp();
+  const { role } = useAuth();
+  const canCreateProperty = role === "owner" || role === "manager";
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const totalUnits = properties.reduce((sum, p) => sum + (p.unit_count ?? 0), 0);
@@ -20,7 +23,7 @@ export function PropertiesList({ navigate }: { navigate: (to: string) => void })
       title="Propiedades"
       meta={`${properties.length} ${properties.length === 1 ? "propiedad" : "propiedades"} · ${totalUnits} ${totalUnits === 1 ? "unidad" : "unidades"} · ${occupied}/${totalUnits || 0} ocupadas`}
       actions={
-        properties.length > 0 ? (
+        properties.length > 0 && canCreateProperty ? (
           <Button onClick={() => setDialogOpen(true)}>
             <Plus className="h-4 w-4" />
             Nueva propiedad
@@ -31,13 +34,19 @@ export function PropertiesList({ navigate }: { navigate: (to: string) => void })
       {properties.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 px-6 py-20 text-center">
             <Building2 className="size-8 text-faint" aria-hidden />
-            <p className="font-medium">Aún no hay propiedades</p>
-            <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
-              Agrega la primera propiedad para llevar unidades, contratos y rentas.
+            <p className="font-medium">
+              {canCreateProperty ? "Aún no hay propiedades" : "No tienes propiedades asignadas"}
             </p>
-            <Button className="mt-2" onClick={() => setDialogOpen(true)}>
-              <Plus className="h-4 w-4" /> Nueva propiedad
-            </Button>
+            <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
+              {canCreateProperty
+                ? "Agrega la primera propiedad para llevar unidades, contratos y rentas."
+                : "Pide al propietario o administrador que te asigne propiedades en Ajustes → Miembros."}
+            </p>
+            {canCreateProperty && (
+              <Button className="mt-2" onClick={() => setDialogOpen(true)}>
+                <Plus className="h-4 w-4" /> Nueva propiedad
+              </Button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -75,13 +84,17 @@ export function PropertiesList({ navigate }: { navigate: (to: string) => void })
                     <Stat label="Ocupación" value={`${occRate}%`} />
                   </div>
                   <div className="mt-3 flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); navigate(`/properties/${p.id}/edit`); }}
-                      className="text-xs text-muted-foreground hover:text-foreground"
-                    >
-                      Editar
-                    </button>
+                    {role !== "viewer" ? (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); navigate(`/properties/${p.id}/edit`); }}
+                        className="text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        Editar
+                      </button>
+                    ) : (
+                      <span />
+                    )}
                     {p.year_built && (
                       <span className="text-xs text-muted-foreground">Año {p.year_built}</span>
                     )}
@@ -92,7 +105,9 @@ export function PropertiesList({ navigate }: { navigate: (to: string) => void })
         </div>
       )}
 
-      <PropertyDialog open={dialogOpen} onOpenChange={setDialogOpen} />
+      {canCreateProperty && (
+        <PropertyDialog open={dialogOpen} onOpenChange={setDialogOpen} />
+      )}
     </PageShell>
   );
 }

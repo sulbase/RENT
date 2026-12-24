@@ -4,6 +4,7 @@ import { assertCanManage } from "../auth/guards";
 import type { MembershipRole } from "../auth/roles";
 import type { AppEnv } from "../env";
 import { get, orgId, query, uuidParam } from "../pg";
+import { z } from "zod";
 import { inviteMemberSchema, memberRoleSchema } from "../schemas/common";
 import { parseJson } from "../validation";
 import { hasAuthUsersSchema } from "../auth/supabase-auth-schema";
@@ -209,6 +210,77 @@ export function mountMemberRoutes(app: Hono<AppEnv>) {
     });
     if ("error" in outcome) return c.json({ error: outcome.error }, outcome.status);
     return c.json({ ok: true });
+  });
+
+  app.get("/api/settings/members/:userId/properties", async (c) => {
+    const denied = assertCanManage(c);
+    if (denied) return denied;
+    const userId = uuidParam(c.req.param("userId"));
+    if (!userId) return c.json({ error: "Invalid user id" }, 400);
+    const o = orgId(c);
+    const member = await get<{ user_id: string }>(
+      c,
+      `SELECT user_id FROM memberships WHERE organization_id = $1::uuid AND user_id = $2::uuid`,
+      [o, userId],
+    );
+    if (!member) return c.json({ error: "Member not found" }, 404);
+    const rows = await query<{ property_id: string }>(
+      c,
+      `SELECT property_id FROM member_properties
+       WHERE organization_id = $1::uuid AND user_id = $2::uuid`,
+      [o, userId],
+    );
+    return c.json({ property_ids: rows.map((r) => r.property_id) });
+  });
+
+  app.put("/api/settings/members/:userId/properties", async (c) => {
+    const denied = assertCanManage(c);
+    if (denied) return denied;
+    const userId = uuidParam(c.req.param("userId"));
+    if (!userId) return c.json({ error: "Invalid user id" }, 400);
+    const parsed = await parseJson(
+      c,
+      z.object({ property_ids: z.array(z.string().uuid()).max(200) }).strict(),
+    );
+    if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+    const o = orgId(c);
+    const uniqueIds = [...new Set(parsed.data.property_ids)];
+    const outcome = await c.get("sql").begin(async (tx) => {
+      const members = await tx.unsafe<{ user_id: string }[]>(
+        `SELECT user_id FROM memberships
+         WHERE organization_id = $1::uuid AND user_id = $2::uuid`,
+        [o, userId],
+      );
+      if (members.length === 0) return { status: 404 as const, error: "Member not found" };
+      if (uniqueIds.length > 0) {
+        const valid = await tx.unsafe<{ id: string }[]>(
+          `SELECT id FROM properties
+           WHERE organization_id = $1::uuid AND id = ANY($2::uuid[])`,
+          [o, uniqueIds],
+        );
+        if (valid.length !== uniqueIds.length) {
+          return {
+            status: 400 as const,
+            error: "Alguna propiedad no pertenece a esta organización",
+          };
+        }
+      }
+      await tx.unsafe(
+        `DELETE FROM member_properties
+         WHERE organization_id = $1::uuid AND user_id = $2::uuid`,
+        [o, userId],
+      );
+      for (const propertyId of uniqueIds) {
+        await tx.unsafe(
+          `INSERT INTO member_properties (organization_id, user_id, property_id)
+           VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+          [o, userId, propertyId],
+        );
+      }
+      return { status: 200 as const };
+    });
+    if ("error" in outcome) return c.json({ error: outcome.error }, outcome.status);
+    return c.json({ ok: true, property_ids: uniqueIds });
   });
 
   app.delete("/api/settings/invitations/:id", async (c) => {

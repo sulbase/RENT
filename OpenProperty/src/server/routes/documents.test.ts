@@ -216,12 +216,27 @@ function createSql(entities: Entity[]) {
       return [{ r2_key: doc.r2_key }];
     }
 
-    if (text.includes("SELECT r2_key, filename")) {
+    if (text.includes("SELECT entity_type, entity_id, r2_key, filename")) {
       const [id, org] = params as [string, string];
       const doc = docs.find((item) => item.id === id && item.organization_id === org && !item.deleted_at);
       return doc
-        ? [{ r2_key: doc.r2_key, filename: doc.filename, mime: doc.mime, size_bytes: doc.size_bytes }]
+        ? [
+            {
+              entity_type: doc.entity_type,
+              entity_id: doc.entity_id,
+              r2_key: doc.r2_key,
+              filename: doc.filename,
+              mime: doc.mime,
+              size_bytes: doc.size_bytes,
+            },
+          ]
         : [];
+    }
+
+    if (text.includes("SELECT entity_type, entity_id FROM documents")) {
+      const [id, org] = params as [string, string];
+      const doc = docs.find((item) => item.id === id && item.organization_id === org && !item.deleted_at);
+      return doc ? [{ entity_type: doc.entity_type, entity_id: doc.entity_id }] : [];
     }
 
     if (text.includes("SELECT entity_type, entity_id, kind")) {

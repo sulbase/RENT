@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Mail, Phone, Plus, Search, User } from "lucide-react";
 import { useApp } from "@/context";
+import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,6 +12,8 @@ import { PageShell } from "@/components/page-shell";
 
 export function TenantsList({ navigate }: { navigate: (to: string) => void }) {
   const app = useApp();
+  const { role } = useAuth();
+  const canEdit = role !== "viewer";
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
@@ -43,7 +46,7 @@ export function TenantsList({ navigate }: { navigate: (to: string) => void }) {
       title="Inquilinos"
       meta={`${tenants.length} ${tenants.length === 1 ? "registro" : "registros"}`}
       actions={
-        tenants.length > 0 ? (
+        tenants.length > 0 && canEdit ? (
           <Button onClick={() => setDialogOpen(true)}>
             <Plus className="h-4 w-4" /> Nuevo inquilino
           </Button>
@@ -69,7 +72,7 @@ export function TenantsList({ navigate }: { navigate: (to: string) => void }) {
             <User className="size-7 text-faint" aria-hidden />
             <p className="font-medium">{tenants.length === 0 ? "Aún no hay inquilinos" : "Sin resultados"}</p>
             <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">{tenants.length === 0 ? "Agrega un inquilino para firmar contratos." : "Prueba otra búsqueda."}</p>
-            {tenants.length === 0 && (
+            {tenants.length === 0 && canEdit && (
               <Button className="mt-2" onClick={() => setDialogOpen(true)}>
                 <Plus className="mr-1 h-4 w-4" /> Nuevo inquilino
               </Button>

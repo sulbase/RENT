@@ -9,6 +9,7 @@ import {
 } from "../documents/policy";
 import { collectCascadeKeys, deleteR2Keys, entityInOrg } from "../documents/storage";
 import type { AppEnv } from "../env";
+import { allowedPropertyIds, canAccessEntity } from "../auth/property-scope";
 import { buildUpdate, get, normalizeRow, normalizeRows, orgId, query, run, uuidParam } from "../pg";
 import { parseEcuadorMobilePhone } from "../../shared/ecuador-phone";
 import { isValidTenantBirthDate } from "../../shared/tenant-profile";
@@ -130,26 +131,55 @@ export function mountTenantsRoutes(app: Hono<AppEnv>) {
        (SELECT p.name FROM leases l LEFT JOIN units u ON u.id = l.unit_id AND u.organization_id = l.organization_id LEFT JOIN properties p ON p.id = u.property_id AND p.organization_id = u.organization_id
           WHERE l.primary_tenant_id = t.id AND l.organization_id = t.organization_id AND l.status = 'active' LIMIT 1) as active_property_name`;
 
+  app.use("/api/tenants/:id", async (c, next) => {
+    const id = uuidParam(c.req.param("id"));
+    if (id && !(await canAccessEntity(c, "tenant", id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    return next();
+  });
+  app.use("/api/tenants/:id/*", async (c, next) => {
+    const id = uuidParam(c.req.param("id"));
+    if (id && !(await canAccessEntity(c, "tenant", id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    return next();
+  });
+
   app.get("/api/tenants", async (c) => {
     const o = orgId(c);
+    const allowed = await allowedPropertyIds(c);
+    if (allowed !== null && allowed.length === 0) return c.json({ tenants: [] });
     const search = c.req.query("q")?.trim();
+    const scopeSql =
+      allowed !== null
+        ? `AND EXISTS (
+             SELECT 1 FROM leases l
+             JOIN units u ON u.id = l.unit_id AND u.organization_id = l.organization_id
+             WHERE l.organization_id = t.organization_id
+               AND l.primary_tenant_id = t.id
+               AND u.property_id = ANY($${search ? 3 : 2}::uuid[])
+           )`
+        : "";
     if (search) {
       const like = `%${search}%`;
+      const params = allowed !== null ? [o, like, allowed] : [o, like];
       const rows = await query(
         c,
         `SELECT t.*, ${TENANT_EXTRA}
        FROM tenants t
-       WHERE t.organization_id = $1 AND (t.last_name ILIKE $2 OR t.first_name ILIKE $2 OR t.email ILIKE $2 OR t.phone ILIKE $2)
+       WHERE t.organization_id = $1 AND (t.last_name ILIKE $2 OR t.first_name ILIKE $2 OR t.email ILIKE $2 OR t.phone ILIKE $2) ${scopeSql}
        ORDER BY t.last_name, t.first_name LIMIT 200`,
-        [o, like],
+        params,
       );
       return c.json({ tenants: normalizeRows(rows) });
     }
+    const params = allowed !== null ? [o, allowed] : [o];
     const rows = await query(
       c,
       `SELECT t.*, ${TENANT_EXTRA}
-     FROM tenants t WHERE t.organization_id = $1 ORDER BY t.last_name, t.first_name LIMIT 500`,
-      [o],
+     FROM tenants t WHERE t.organization_id = $1 ${scopeSql} ORDER BY t.last_name, t.first_name LIMIT 500`,
+      params,
     );
     return c.json({ tenants: normalizeRows(rows) });
   });

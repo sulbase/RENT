@@ -21,6 +21,7 @@ import {
   type DocumentKind,
 } from "../documents/policy";
 import { deleteR2Keys, entityInOrg } from "../documents/storage";
+import { canAccessEntity } from "../auth/property-scope";
 import { get, normalizeRow, normalizeRows, orgId, query } from "../pg";
 
 const EntityType = z.enum(DOCUMENT_ENTITY_TYPES);
@@ -126,6 +127,9 @@ export function mountDocumentsRoutes(app: Hono<AppEnv>) {
     if (!(await entityInOrg(c, entity_type, entity_id))) {
       return c.json({ error: "Not found" }, 404);
     }
+    if (!(await canAccessEntity(c, entity_type, entity_id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
     const rows = await query(
       c,
       `SELECT ${PUBLIC_COLUMNS} FROM documents
@@ -144,17 +148,22 @@ export function mountDocumentsRoutes(app: Hono<AppEnv>) {
     const id = z.string().uuid().safeParse(c.req.param("id"));
     if (!id.success) return c.json({ error: "Invalid ID" }, 400);
     const row = await get<{
+      entity_type: string;
+      entity_id: string;
       r2_key: string;
       filename: string;
       mime: string;
       size_bytes: number;
     }>(
       c,
-      `SELECT r2_key, filename, mime, size_bytes FROM documents
+      `SELECT entity_type, entity_id, r2_key, filename, mime, size_bytes FROM documents
        WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
       [id.data, orgId(c)],
     );
     if (!row) return c.json({ error: "Not found" }, 404);
+    if (!(await canAccessEntity(c, row.entity_type, row.entity_id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
     const bucket = c.env.FILES;
     if (!bucket) return c.json({ error: "File storage is not configured" }, 503);
     const object = await bucket.get(row.r2_key);
@@ -266,6 +275,9 @@ export function mountDocumentsRoutes(app: Hono<AppEnv>) {
     }
 
     if (!(await entityInOrg(c, fields.data.entity_type, fields.data.entity_id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    if (!(await canAccessEntity(c, fields.data.entity_type, fields.data.entity_id))) {
       return c.json({ error: "Not found" }, 404);
     }
     const imageUpload = checked.mime.startsWith("image/");
@@ -381,6 +393,9 @@ export function mountDocumentsRoutes(app: Hono<AppEnv>) {
       [id.data, orgId(c)],
     );
     if (!current) return c.json({ error: "Not found" }, 404);
+    if (!(await canAccessEntity(c, current.entity_type, current.entity_id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
     if (current.kind !== "image") return c.json({ error: "Only images can be the cover" }, 400);
     await query(
       c,
@@ -403,6 +418,16 @@ export function mountDocumentsRoutes(app: Hono<AppEnv>) {
   app.delete("/api/documents/:id", async (c) => {
     const id = z.string().uuid().safeParse(c.req.param("id"));
     if (!id.success) return c.json({ error: "Invalid ID" }, 400);
+    const current = await get<{ entity_type: string; entity_id: string }>(
+      c,
+      `SELECT entity_type, entity_id FROM documents
+       WHERE id = $1 AND organization_id = $2 AND deleted_at IS NULL`,
+      [id.data, orgId(c)],
+    );
+    if (!current) return c.json({ error: "Not found" }, 404);
+    if (!(await canAccessEntity(c, current.entity_type, current.entity_id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
     const row = await get<{ r2_key: string }>(
       c,
       `UPDATE documents SET deleted_at = now()

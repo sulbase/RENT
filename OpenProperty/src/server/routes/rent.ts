@@ -21,6 +21,7 @@ import {
   toCents,
 } from "../rent/payment-balance";
 import { recordPayment } from "../rent/record-payment";
+import { allowedPropertyIds, canAccessCharge, canAccessEntity } from "../auth/property-scope";
 import { periodSchema, rentChargeStatusSchema } from "../schemas/common";
 import { parkingChargeAmount } from "../../shared/parking-charge";
 import { clampRentDueDay } from "../../shared/rent-due-day";
@@ -65,14 +66,38 @@ export function mountRentRoutes(app: Hono<AppEnv>) {
     property_id: z.string().uuid().optional(),
   });
 
+  app.use("/api/rent-charges/:id", async (c, next) => {
+    const id = uuidParam(c.req.param("id"));
+    if (id && !(await canAccessCharge(c, id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    return next();
+  });
+  app.use("/api/rent-charges/:id/*", async (c, next) => {
+    const id = uuidParam(c.req.param("id"));
+    if (id && !(await canAccessCharge(c, id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    return next();
+  });
+
   app.get("/api/rent-charges", async (c) => {
     const q = parseQuery(c, ListChargesQuery);
     if (!q.ok) return c.json({ error: q.error }, 400);
     const o = orgId(c);
+    const allowed = await allowedPropertyIds(c);
+    if (allowed !== null && allowed.length === 0) return c.json({ charges: [] });
     const { period, status, property_id: propertyId } = q.data;
+    if (propertyId && allowed !== null && !allowed.includes(propertyId)) {
+      return c.json({ charges: [] });
+    }
     const filters: string[] = [];
     const params: SqlParam[] = [o];
     let n = 2;
+    if (allowed !== null) {
+      filters.push(`p.id = ANY($${n++}::uuid[])`);
+      params.push(allowed);
+    }
     if (period) {
       filters.push(`c.period = $${n++}`);
       params.push(period);
@@ -98,6 +123,9 @@ export function mountRentRoutes(app: Hono<AppEnv>) {
     const parsed = await parseJson(c, ChargeInput);
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const d = parsed.data;
+    if (!(await canAccessEntity(c, "lease", d.lease_id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
     const o = orgId(c);
     const inserted = await get<{ id: string }>(
       c,
@@ -120,6 +148,12 @@ export function mountRentRoutes(app: Hono<AppEnv>) {
   });
 
   app.post("/api/rent-charges/generate", async (c) => {
+    if (c.get("role") !== "owner" && c.get("role") !== "manager") {
+      return c.json(
+        { error: "Solo propietarios o administradores pueden generar cargos globales" },
+        403,
+      );
+    }
     const parsed = await parseJson(c, z.object({ period: periodSchema }));
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const period = parsed.data.period;
@@ -283,6 +317,9 @@ export function mountRentRoutes(app: Hono<AppEnv>) {
     const parsed = await parseJson(c, PaymentInput);
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const d = parsed.data;
+    if (!(await canAccessCharge(c, d.charge_id))) {
+      return c.json({ error: "Not found" }, 404);
+    }
     const o = orgId(c);
     const outcome = await c.get("sql").begin((tx) =>
       recordPayment(tx as unknown as Parameters<typeof recordPayment>[0], {
@@ -369,6 +406,17 @@ export function mountRentRoutes(app: Hono<AppEnv>) {
     const parsed = await parseJson(c, VoidInput);
     if (!parsed.ok) return c.json({ error: parsed.error }, 400);
     const o = orgId(c);
+    const allowed = await allowedPropertyIds(c);
+    if (allowed !== null) {
+      const target = await get<{ charge_id: string }>(
+        c,
+        "SELECT charge_id FROM payments WHERE id = $1 AND organization_id = $2",
+        [id, o],
+      );
+      if (!target || !(await canAccessCharge(c, target.charge_id))) {
+        return c.json({ error: "Pago no encontrado" }, 404);
+      }
+    }
     const outcome = await c.get("sql").begin(async (tx) => {
       const rows = await tx.unsafe<{ charge_id: string; voided_at: string | null }[]>(
         "SELECT charge_id, voided_at FROM payments WHERE id = $1 AND organization_id = $2 FOR UPDATE",

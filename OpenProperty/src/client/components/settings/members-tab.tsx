@@ -4,6 +4,14 @@ import { useApp } from "@/context";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -37,6 +45,9 @@ export function MembersTab() {
   const canManage = role === "owner" || role === "manager";
   const [members, setMembers] = useState<Member[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [assignTarget, setAssignTarget] = useState<Member | null>(null);
+  const [assignedIds, setAssignedIds] = useState<string[]>([]);
+  const [assignSaving, setAssignSaving] = useState(false);
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<Role>("viewer");
   const [busy, setBusy] = useState(false);
@@ -60,7 +71,8 @@ export function MembersTab() {
     );
   }
 
-  const offered: Role[] = role === "owner" ? ["owner", "viewer"] : ["viewer"];
+  const offered: Role[] =
+    role === "owner" ? ["owner", "manager", "staff", "viewer"] : ["staff", "viewer"];
   function roleOptions(current: Role | null): Role[] {
     if (current && !offered.includes(current)) return [current, ...offered];
     return offered;
@@ -111,6 +123,36 @@ export function MembersTab() {
       window.location.reload();
     } catch (err) {
       app.setError((err as Error).message);
+    }
+  }
+
+  async function openAssignProperties(member: Member) {
+    setAssignTarget(member);
+    setAssignedIds([]);
+    try {
+      const res = await api<{ property_ids: string[] }>(
+        "GET",
+        `/api/settings/members/${member.user_id}/properties`,
+      );
+      setAssignedIds(res.property_ids);
+    } catch (err) {
+      app.setError((err as Error).message);
+      setAssignTarget(null);
+    }
+  }
+
+  async function saveAssignedProperties() {
+    if (!assignTarget) return;
+    setAssignSaving(true);
+    try {
+      await api("PUT", `/api/settings/members/${assignTarget.user_id}/properties`, {
+        property_ids: assignedIds,
+      });
+      setAssignTarget(null);
+    } catch (err) {
+      app.setError((err as Error).message);
+    } finally {
+      setAssignSaving(false);
     }
   }
 
@@ -179,6 +221,16 @@ export function MembersTab() {
                       ))}
                     </SelectContent>
                   </Select>
+                  {(member.role === "staff" || member.role === "viewer") && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void openAssignProperties(member)}
+                    >
+                      Propiedades
+                    </Button>
+                  )}
                   {role === "owner" && !isSelf && member.role !== "owner" && (
                     <Button
                       type="button"
@@ -221,6 +273,57 @@ export function MembersTab() {
           </ul>
         </Card>
       )}
+
+      <Dialog open={assignTarget !== null} onOpenChange={(open) => { if (!open) setAssignTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Propiedades asignadas</DialogTitle>
+            <DialogDescription>
+              Elige qué inmuebles puede gestionar {assignTarget?.email ?? assignTarget?.user_id}.
+              Si no seleccionas ninguno, no verá propiedades hasta asignar al menos una.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-64 space-y-2 overflow-y-auto py-1">
+            {app.properties.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No hay propiedades registradas.</p>
+            ) : (
+              app.properties.map((property) => {
+                const checked = assignedIds.includes(property.id);
+                return (
+                  <label
+                    key={property.id}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/40"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setAssignedIds((prev) =>
+                          checked ? prev.filter((id) => id !== property.id) : [...prev, property.id],
+                        )
+                      }
+                      className="size-4 rounded border-border"
+                    />
+                    <span className="truncate font-medium">{property.name}</span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setAssignTarget(null)}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={assignSaving}
+              onClick={() => void saveAssignedProperties()}
+            >
+              {assignSaving ? "Guardando…" : "Guardar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Building2, MapPin, Pencil, Plus } from "lucide-react";
 import { useApp } from "@/context";
+import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/api";
 import { formatArea } from "@/lib/format-prefs";
 import { cn, colorClasses, formatMoney } from "@/lib/utils";
@@ -22,6 +23,8 @@ const STATUS_TONE: Record<string, string> = {
 
 export function PropertyPage({ id, navigate }: { id: string; navigate: (to: string) => void }) {
   const app = useApp();
+  const { role } = useAuth();
+  const canEdit = role !== "viewer";
   const [property, setProperty] = useState<Property | null>(null);
   const [units, setUnits] = useState<Unit[]>([]);
   const [loading, setLoading] = useState(true);
@@ -99,9 +102,11 @@ export function PropertyPage({ id, navigate }: { id: string; navigate: (to: stri
               )}
             </div>
           </div>
-          <Button variant="outline" onClick={() => navigate(`/properties/${property.id}/edit`)}>
-            <Pencil className="mr-1 h-4 w-4" /> Editar propiedad
-          </Button>
+          {canEdit && (
+            <Button variant="outline" onClick={() => navigate(`/properties/${property.id}/edit`)}>
+              <Pencil className="mr-1 h-4 w-4" /> Editar propiedad
+            </Button>
+          )}
         </header>
 
         <section className="grid grid-cols-2 gap-4 md:grid-cols-3">
@@ -119,9 +124,11 @@ export function PropertyPage({ id, navigate }: { id: string; navigate: (to: stri
         <section>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-[1.0625rem] font-semibold leading-tight">Unidades</h2>
-            <Button size="sm" onClick={() => navigate(`/properties/${property.id}/units/new`)}>
-              <Plus className="mr-1 h-4 w-4" /> Nueva unidad
-            </Button>
+            {canEdit && (
+              <Button size="sm" onClick={() => navigate(`/properties/${property.id}/units/new`)}>
+                <Plus className="mr-1 h-4 w-4" /> Nueva unidad
+              </Button>
+            )}
           </div>
           {units.length === 0 ? (
             <Card className="p-8 text-center text-sm text-muted-foreground">

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { api } from "@/api";
 import { useApp } from "@/context";
+import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { ConfirmDelete } from "@/components/ui/alert-dialog";
 import { PageShell } from "@/components/page-shell";
@@ -10,6 +11,8 @@ import { PropertyFields, usePropertyForm } from "./property-form";
 
 export function PropertyEditPage({ id, navigate }: { id: string; navigate: (to: string) => void }) {
   const app = useApp();
+  const { role } = useAuth();
+  const canDeleteProperty = role === "owner" || role === "manager";
   const [property, setProperty] = useState<Property | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [confirming, setConfirming] = useState(false);
@@ -99,23 +102,27 @@ export function PropertyEditPage({ id, navigate }: { id: string; navigate: (to: 
           >
             Cancelar
           </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            className="ml-auto rounded-full px-4"
-            onClick={() => setConfirming(true)}
-          >
-            Eliminar
-          </Button>
+          {canDeleteProperty && (
+            <Button
+              type="button"
+              variant="destructive"
+              className="ml-auto rounded-full px-4"
+              onClick={() => setConfirming(true)}
+            >
+              Eliminar
+            </Button>
+          )}
         </div>
       </div>
-      <ConfirmDelete
-        open={confirming}
-        onOpenChange={setConfirming}
-        title={`¿Eliminar "${property.name}"?`}
-        description="Se eliminan también sus unidades, contratos e historial de rentas. No se puede deshacer."
-        onConfirm={remove}
-      />
+      {canDeleteProperty && (
+        <ConfirmDelete
+          open={confirming}
+          onOpenChange={setConfirming}
+          title={`¿Eliminar "${property.name}"?`}
+          description="Se eliminan también sus unidades, contratos e historial de rentas. No se puede deshacer."
+          onConfirm={remove}
+        />
+      )}
     </PageShell>
   );
 }
