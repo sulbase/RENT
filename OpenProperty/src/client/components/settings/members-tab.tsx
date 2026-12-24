@@ -97,6 +97,23 @@ export function MembersTab() {
     }
   }
 
+  async function transferOwnership(member: Member) {
+    if (
+      !window.confirm(
+        `¿Transferir la propiedad de la organización a ${member.email ?? member.user_id}? Pasarás a ser Administrador.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await api("POST", `/api/settings/members/${member.user_id}/transfer-ownership`);
+      await load();
+      window.location.reload();
+    } catch (err) {
+      app.setError((err as Error).message);
+    }
+  }
+
   async function cancelInvite(id: string) {
     try {
       await api("DELETE", `/api/settings/invitations/${id}`);
@@ -162,6 +179,16 @@ export function MembersTab() {
                       ))}
                     </SelectContent>
                   </Select>
+                  {role === "owner" && !isSelf && member.role !== "owner" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void transferOwnership(member)}
+                    >
+                      Transferir propiedad
+                    </Button>
+                  )}
                   <Button type="button" variant="ghost" disabled={locked} onClick={() => void removeMember(member)}>
                     Quitar
                   </Button>

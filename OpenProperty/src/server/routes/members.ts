@@ -168,6 +168,49 @@ export function mountMemberRoutes(app: Hono<AppEnv>) {
     return c.json({ ok: true });
   });
 
+  app.post("/api/settings/members/:userId/transfer-ownership", async (c) => {
+    if (c.get("role") !== "owner") {
+      return c.json({ error: "Solo el propietario puede transferir la propiedad." }, 403);
+    }
+    const actor = c.get("userId");
+    const targetId = uuidParam(c.req.param("userId"));
+    if (!actor || !targetId) return c.json({ error: "Invalid user id" }, 400);
+    if (actor === targetId) {
+      return c.json({ error: "Ya eres el propietario de esta organización." }, 400);
+    }
+    const o = orgId(c);
+    const outcome = await c.get("sql").begin(async (tx) => {
+      const rows = await tx.unsafe<{ user_id: string; role: MembershipRole }[]>(
+        `SELECT user_id, role FROM memberships
+         WHERE organization_id = $1::uuid AND user_id = ANY($2::uuid[])
+         FOR UPDATE`,
+        [o, [actor, targetId]],
+      );
+      const actorRow = rows.find((r) => r.user_id === actor);
+      const targetRow = rows.find((r) => r.user_id === targetId);
+      if (actorRow?.role !== "owner") {
+        return {
+          status: 403 as const,
+          error: "Solo el propietario puede transferir la propiedad.",
+        };
+      }
+      if (!targetRow) return { status: 404 as const, error: "Miembro no encontrado." };
+      await tx.unsafe(
+        `UPDATE memberships SET role = 'owner'
+         WHERE organization_id = $1::uuid AND user_id = $2::uuid`,
+        [o, targetId],
+      );
+      await tx.unsafe(
+        `UPDATE memberships SET role = 'manager'
+         WHERE organization_id = $1::uuid AND user_id = $2::uuid`,
+        [o, actor],
+      );
+      return { status: 200 as const };
+    });
+    if ("error" in outcome) return c.json({ error: outcome.error }, outcome.status);
+    return c.json({ ok: true });
+  });
+
   app.delete("/api/settings/invitations/:id", async (c) => {
     const denied = assertCanManage(c);
     if (denied) return denied;

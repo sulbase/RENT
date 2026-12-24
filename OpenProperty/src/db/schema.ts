@@ -183,10 +183,30 @@ export const organizations = pgTable("organizations", {
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   metadata: jsonb("metadata").$type<JsonObject>().notNull().default({}),
+  deletionScheduledFor: timestamp("deletion_scheduled_for", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
 });
+
+export const accountDeletionRequests = pgTable(
+  "account_deletion_requests",
+  {
+    userId: uuid("user_id").primaryKey(),
+    kind: text("kind").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }).notNull(),
+    canceledAt: timestamp("canceled_at", { withTimezone: true }),
+  },
+  (table) => [
+    check(
+      "account_deletion_requests_kind",
+      sql`${table.kind} in ('staff', 'portal_tenant')`,
+    ),
+  ],
+);
 
 export const memberships = pgTable(
   "memberships",

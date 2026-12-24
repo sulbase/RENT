@@ -16,6 +16,7 @@ import { TenantEditPage } from "./components/tenants/tenant-edit-page";
 import { LeasesPage } from "./components/leases/leases-page";
 import { LeaseEditPage } from "./components/leases/lease-edit-page";
 import { RentPage } from "./components/rent/rent-page";
+import { ReportsPage } from "./components/reports/reports-page";
 import { MaintenancePage } from "./components/maintenance/maintenance-page";
 import { MessagesPage } from "./components/messages/messages-page";
 import { SettingsPage } from "./components/settings/settings-page";
@@ -190,6 +191,7 @@ function AuthenticatedShell() {
               {route.name === "leases" && <LeasesPage navigate={navigate} />}
               {route.name === "lease-edit" && <LeaseEditPage id={route.id} navigate={navigate} />}
               {route.name === "rent" && <RentPage />}
+              {route.name === "reports" && <ReportsPage />}
               {route.name === "maintenance" && <MaintenancePage />}
               {route.name === "messages" && <MessagesPage onUnreadCount={onUnreadCount} />}
               {route.name === "vendors" && <VendorsPage />}

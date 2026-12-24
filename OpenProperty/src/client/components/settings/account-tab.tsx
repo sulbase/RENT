@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ecuadorBankOptions } from "../../../shared/ecuador-banks";
+import { DeleteAccountCard } from "./delete-account-card";
 
 export function AccountTab() {
   const auth = useAuth();
@@ -173,6 +174,8 @@ export function AccountTab() {
           Cerrar sesión en todos los dispositivos
         </Button>
       </Card>
+
+      <DeleteAccountCard />
 
       {feedbackKey !== "password" && notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
       {feedbackKey !== "password" && error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}

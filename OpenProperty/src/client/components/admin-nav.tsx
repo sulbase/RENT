@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  BarChart3,
   Building2,
   ClipboardList,
   DollarSign,
@@ -20,6 +21,7 @@ export type AdminNavId =
   | "tenants"
   | "leases"
   | "rent"
+  | "reports"
   | "maintenance"
   | "messages"
   | "vendors"
@@ -31,6 +33,7 @@ const ITEMS: { id: AdminNavId; label: string; icon: typeof Home }[] = [
   { id: "tenants", label: "Inquilinos", icon: Users },
   { id: "leases", label: "Contratos", icon: ClipboardList },
   { id: "rent", label: "Rentas", icon: DollarSign },
+  { id: "reports", label: "Reportes", icon: BarChart3 },
   { id: "maintenance", label: "Mantenimiento", icon: Wrench },
   { id: "messages", label: "Correo", icon: Mail },
   { id: "vendors", label: "Proveedores", icon: Truck },
@@ -43,6 +46,7 @@ const PATHS: Record<AdminNavId, string> = {
   tenants: "/tenants",
   leases: "/leases",
   rent: "/rent",
+  reports: "/reports",
   maintenance: "/maintenance",
   messages: "/messages",
   vendors: "/vendors",

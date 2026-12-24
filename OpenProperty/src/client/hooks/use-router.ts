@@ -17,6 +17,7 @@ export type Route =
   | { name: "leases" }
   | { name: "lease-edit"; id: string }
   | { name: "rent" }
+  | { name: "reports" }
   | { name: "maintenance" }
   | { name: "messages" }
   | { name: "vendors" }
@@ -45,6 +46,7 @@ function parse(path: string): Route {
   m = path.match(new RegExp(`^/leases/(${UUID_SEGMENT})/edit$`, "i"));
   if (m) return { name: "lease-edit", id: m[1] };
   if (path === "/rent") return { name: "rent" };
+  if (path === "/reports") return { name: "reports" };
   if (path === "/maintenance") return { name: "maintenance" };
   if (path === "/messages") return { name: "messages" };
   if (path === "/vendors") return { name: "vendors" };

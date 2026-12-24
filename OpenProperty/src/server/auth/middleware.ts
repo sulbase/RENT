@@ -9,7 +9,14 @@ import { resolvePortalTenant } from "./tenant-portal";
 import { uuidParam } from "../pg";
 
 const PUBLIC_PATHS = new Set(["/api/health", "/api/webhooks/firma"]);
-const JWT_ONLY_PATHS = new Set(["/api/auth/bootstrap", "/api/me", "/api/account"]);
+const JWT_ONLY_PATHS = new Set([
+  "/api/auth/bootstrap",
+  "/api/me",
+  "/api/account",
+  "/api/account/deletion-status",
+  "/api/account/delete-request",
+  "/api/account/cancel-deletion",
+]);
 const PORTAL_PREFIX = "/api/portal/";
 
 /** Never bypass when JWT secret is configured (production must set the secret). */

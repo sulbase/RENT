@@ -10,6 +10,10 @@ export type WorkerBindings = {
   DEV_ORGANIZATION_SLUG?: string;
   /** HS256 secret from Supabase project settings — required in production. */
   SUPABASE_JWT_SECRET?: string;
+  /** Supabase project URL (used by admin user deletion cron). */
+  SUPABASE_URL?: string;
+  /** Service role key (secret in Wrangler — never sent to client). Used only for Auth user deletion. */
+  SUPABASE_SERVICE_ROLE_KEY?: string;
   /** Set to "true" only in local wrangler.toml; omit in production. */
   AUTH_DEV_BYPASS?: string;
   HYPERDRIVE?: Hyperdrive;

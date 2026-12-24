@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import {
-  Building2,
   CheckCircle2,
   CircleAlert,
   ClipboardList,
   Home,
   Receipt,
-  Wrench,
 } from "lucide-react";
 import { useApp } from "@/context";
 import { api } from "@/api";
@@ -55,36 +53,68 @@ export function DashboardPage({ navigate }: { navigate: (to: string) => void }) 
 
         <section className="grid grid-cols-2 gap-4 md:grid-cols-4">
           <KpiCard
+            label="Cobrado este mes"
+            value={formatMoney(summary.month_collected, settings.currency)}
+            sub={deltaText(summary.month_collected, summary.prev_month_collected)}
+            icon={<Receipt className="h-4 w-4" />}
+            tone="positive"
+          />
+          <KpiCard
+            label="Pendiente este mes"
+            value={formatMoney(summary.month_outstanding, settings.currency)}
+            sub={deltaText(summary.month_outstanding, summary.prev_month_outstanding)}
+            icon={<ClipboardList className="h-4 w-4" />}
+            tone={summary.month_outstanding > 0 ? "warn" : "default"}
+          />
+          <KpiCard
+            label="Vencido"
+            value={formatMoney(summary.overdue_total, settings.currency)}
+            sub={summary.overdue_count ? `${summary.overdue_count} ${summary.overdue_count === 1 ? "cargo vencido" : "cargos vencidos"}` : "Sin atrasos"}
+            icon={<CircleAlert className="h-4 w-4" />}
+            tone={summary.overdue_total > 0 ? "danger" : "default"}
+          />
+          <KpiCard
             label="Ocupación"
             value={`${summary.occupancy_rate}%`}
             sub={`${summary.occupied} de ${summary.units} unidades`}
             icon={<Home className="h-4 w-4" />}
           />
-          <KpiCard
-            label="Contratos activos"
-            value={String(summary.active_leases)}
-            sub={summary.upcoming_move_outs ? `${summary.upcoming_move_outs} terminan en 30 días` : "Ninguno por terminar"}
-            icon={<ClipboardList className="h-4 w-4" />}
-          />
-          <KpiCard
-            label="Renta pendiente"
-            value={formatMoney(summary.month_outstanding, settings.currency)}
-            sub={`${formatMoney(summary.month_collected, settings.currency)} cobrados este mes`}
-            icon={<Receipt className="h-4 w-4" />}
-          />
-          <KpiCard
-            label="Órdenes abiertas"
-            value={String(summary.open_work_orders)}
-            sub={summary.urgent_work_orders ? `${summary.urgent_work_orders} urgentes` : "Nada urgente"}
-            icon={<Wrench className="h-4 w-4" />}
-            tone={summary.urgent_work_orders > 0 ? "warn" : "default"}
-          />
         </section>
 
         <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <Card className="p-5 lg:col-span-2">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold">Generado vs. Cobrado</h2>
+                <p className="text-xs text-muted-foreground">Últimos 6 meses</p>
+              </div>
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-full bg-indigo-500" aria-hidden />
+                  Generado
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2.5 rounded-full bg-emerald-500" aria-hidden />
+                  Cobrado
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate("/reports")}
+                  className="ml-2 font-medium text-primary hover:underline"
+                >
+                  Ver reportes
+                </button>
+              </div>
+            </div>
+            <RevenueBarChart
+              rows={summary.monthly_revenue ?? []}
+              currency={settings.currency}
+            />
+          </Card>
+
           <Card className="p-5">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Portafolio</h2>
+              <h2 className="text-sm font-semibold">Unidades</h2>
               <button
                 type="button"
                 onClick={() => navigate("/properties")}
@@ -93,43 +123,13 @@ export function DashboardPage({ navigate }: { navigate: (to: string) => void }) 
                 Ver todas
               </button>
             </div>
-            <dl className="space-y-3 text-sm">
-              <Row label="Propiedades" value={summary.properties} icon={<Building2 className="h-4 w-4" />} />
-              <Row label="Unidades" value={summary.units} />
-              <Row label="Ocupadas" value={summary.occupied} tone="positive" />
-              <Row label="Vacantes" value={summary.vacant} tone={summary.vacant > 0 ? "warn" : "default"} />
-            </dl>
-          </Card>
-
-          <Card className="p-5 lg:col-span-2">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Renta de este mes</h2>
-              <button
-                type="button"
-                onClick={() => navigate("/rent")}
-                className="text-xs font-medium text-primary hover:underline"
-              >
-                Ver rentas
-              </button>
-            </div>
-            <div className="grid grid-cols-3 gap-4">
-              <Stat
-                label="Cobrado"
-                value={formatMoney(summary.month_collected, settings.currency)}
-                tone="positive"
-              />
-              <Stat
-                label="Pendiente"
-                value={formatMoney(summary.month_outstanding, settings.currency)}
-                tone={summary.month_outstanding > 0 ? "warn" : "default"}
-              />
-              <Stat
-                label="Vencido"
-                value={formatMoney(summary.overdue_total, settings.currency)}
-                sub={summary.overdue_count ? `${summary.overdue_count} ${summary.overdue_count === 1 ? "cargo" : "cargos"}` : undefined}
-                tone={summary.overdue_total > 0 ? "danger" : "default"}
-              />
-            </div>
+            <UnitsDonutChart
+              total={summary.units}
+              occupied={summary.occupied}
+              vacant={summary.vacant}
+              turnover={summary.turnover ?? 0}
+              unavailable={summary.unavailable ?? 0}
+            />
           </Card>
         </section>
 
@@ -179,7 +179,7 @@ export function DashboardPage({ navigate }: { navigate: (to: string) => void }) 
               </button>
             </div>
             {summary.upcoming_expirations.length === 0 ? (
-              <Empty icon={<CheckCircle2 className="h-5 w-5" />} title="Nada en 60 días" message="No hay contratos por vencer." />
+              <Empty icon={<CheckCircle2 className="h-5 w-5" />} title="Nada en 120 días" message="No hay contratos por vencer." />
             ) : (
               <ul className="divide-y">
                 {summary.upcoming_expirations.map((l) => {
@@ -215,6 +215,157 @@ export function DashboardPage({ navigate }: { navigate: (to: string) => void }) 
   );
 }
 
+function deltaText(current: number, previous?: number): string {
+  if (previous === undefined || previous === null) return "Este mes";
+  if (previous === 0) return current > 0 ? "Nuevo este mes" : "Sin cambio vs. mes anterior";
+  const pct = Math.round(((current - previous) / previous) * 100);
+  if (pct === 0) return "Igual que el mes anterior";
+  return `${pct > 0 ? "↑ +" : "↓ "}${pct}% vs. mes anterior`;
+}
+
+function RevenueBarChart({
+  rows,
+  currency,
+}: {
+  rows: { period: string; label: string; billed: number; collected: number }[];
+  currency: string;
+}) {
+  if (rows.length === 0) {
+    return (
+      <div className="flex h-52 items-center justify-center text-sm text-muted-foreground">
+        Sin datos de cargos todavía.
+      </div>
+    );
+  }
+  const max = Math.max(1, ...rows.flatMap((r) => [r.billed, r.collected]));
+  return (
+    <div className="flex h-52 items-end justify-between gap-2 pt-4">
+      {rows.map((r) => {
+        const billedH = Math.max(r.billed > 0 ? 4 : 0, Math.round((r.billed / max) * 100));
+        const collectedH = Math.max(r.collected > 0 ? 4 : 0, Math.round((r.collected / max) * 100));
+        return (
+          <div
+            key={r.period}
+            className="flex h-full flex-1 flex-col items-center justify-end gap-1.5"
+            title={`${r.label}: Generado ${formatMoney(r.billed, currency)} · Cobrado ${formatMoney(r.collected, currency)}`}
+          >
+            <div className="flex w-full max-w-[3.25rem] flex-1 items-end justify-center gap-1">
+              <div
+                className="w-1/2 rounded-t-sm bg-indigo-500/90 transition-all duration-300"
+                style={{ height: `${billedH}%` }}
+              />
+              <div
+                className="w-1/2 rounded-t-sm bg-emerald-500/90 transition-all duration-300"
+                style={{ height: `${collectedH}%` }}
+              />
+            </div>
+            <span className="text-[11px] capitalize text-muted-foreground">{r.label}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function UnitsDonutChart({
+  total,
+  occupied,
+  vacant,
+  turnover,
+  unavailable,
+}: {
+  total: number;
+  occupied: number;
+  vacant: number;
+  turnover: number;
+  unavailable: number;
+}) {
+  const radius = 56;
+  const stroke = 16;
+  const circumference = 2 * Math.PI * radius;
+  const segments = [
+    { label: "Ocupadas", value: occupied, color: "#6366f1" },
+    { label: "Vacantes", value: vacant, color: "#10b981" },
+    { label: "Preparación", value: turnover, color: "#f59e0b" },
+    { label: "No disp.", value: unavailable, color: "#52525b" },
+  ].filter((s) => s.value > 0);
+  const denom = Math.max(1, total);
+  let offset = 0;
+
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <div className="relative flex size-40 items-center justify-center">
+        <svg viewBox="0 0 144 144" className="size-full -rotate-90" aria-label="Distribución de unidades">
+          <circle
+            cx="72"
+            cy="72"
+            r={radius}
+            fill="none"
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth={stroke}
+          />
+          {segments.map((seg) => {
+            const len = (seg.value / denom) * circumference;
+            const el = (
+              <circle
+                key={seg.label}
+                cx="72"
+                cy="72"
+                r={radius}
+                fill="none"
+                stroke={seg.color}
+                strokeWidth={stroke}
+                strokeDasharray={`${len} ${circumference - len}`}
+                strokeDashoffset={-offset}
+              />
+            );
+            offset += len;
+            return el;
+          })}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="text-2xl font-semibold tabular-nums">{total}</span>
+          <span className="text-[11px] text-muted-foreground">Unidades</span>
+        </div>
+      </div>
+      <div className="grid w-full grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+        <span className="flex items-center justify-between gap-2 text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2 rounded-full bg-indigo-500" aria-hidden />
+            Ocupadas
+          </span>
+          <span className="font-medium tabular-nums text-foreground">{occupied}</span>
+        </span>
+        <span className="flex items-center justify-between gap-2 text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2 rounded-full bg-emerald-500" aria-hidden />
+            Vacantes
+          </span>
+          <span className="font-medium tabular-nums text-foreground">{vacant}</span>
+        </span>
+        {turnover > 0 && (
+          <span className="flex items-center justify-between gap-2 text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-amber-500" aria-hidden />
+              Preparación
+            </span>
+            <span className="font-medium tabular-nums text-foreground">{turnover}</span>
+          </span>
+        )}
+        {unavailable > 0 && (
+          <span className="flex items-center justify-between gap-2 text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-zinc-500" aria-hidden />
+              No disp.
+            </span>
+            <span className="font-medium tabular-nums text-foreground">{unavailable}</span>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function KpiCard({
   label, value, sub, icon, tone = "default",
 }: {
@@ -222,79 +373,45 @@ function KpiCard({
   value: string;
   sub?: string;
   icon: React.ReactNode;
-  tone?: "default" | "warn";
+  tone?: "default" | "positive" | "warn" | "danger";
 }) {
   return (
-    <Card className={cn("relative px-3 py-2.5", tone === "warn" && "bg-warning-tint")}>
+    <Card
+      className={cn(
+        "relative px-3 py-2.5",
+        tone === "warn" && "bg-warning-tint",
+        tone === "danger" && "bg-destructive-tint",
+      )}
+    >
       <span
         className={cn(
-          "absolute right-3 top-2.5 opacity-50",
-          tone === "warn" ? "text-warning" : "text-muted-foreground",
+          "absolute right-3 top-2.5 opacity-60",
+          tone === "positive"
+            ? "text-success"
+            : tone === "warn"
+              ? "text-warning"
+              : tone === "danger"
+                ? "text-destructive"
+                : "text-muted-foreground",
         )}
         aria-hidden
       >
         {icon}
       </span>
-      <div className={cn(
-        "data text-[1.375rem] font-semibold leading-tight tracking-[-0.01em]",
-        tone === "warn" && "text-warning",
-      )}>
+      <div
+        className={cn(
+          "data text-[1.375rem] font-semibold leading-tight tracking-[-0.01em]",
+          tone === "positive" && "text-success",
+          tone === "warn" && "text-warning",
+          tone === "danger" && "text-destructive",
+        )}
+      >
         {value}
       </div>
       <div className="section-label mt-0.5">{label}</div>
       {/* Fixed height: toggling the comparison line must never shift the row. */}
       <div className="mt-1 h-4 truncate text-xs text-muted-foreground">{sub}</div>
     </Card>
-  );
-}
-
-function Row({
-  label, value, icon, tone = "default",
-}: {
-  label: string;
-  value: string | number;
-  icon?: React.ReactNode;
-  tone?: "default" | "positive" | "warn" | "danger";
-}) {
-  return (
-    <div className="flex items-center justify-between">
-      <dt className="flex items-center gap-2 text-muted-foreground">
-        {icon}
-        {label}
-      </dt>
-      <dd className={cn(
-        "font-medium tabular-nums",
-        tone === "positive" && "text-success",
-        tone === "warn" && "text-warning",
-        tone === "danger" && "text-destructive",
-      )}>
-        {value}
-      </dd>
-    </div>
-  );
-}
-
-function Stat({
-  label, value, sub, tone = "default",
-}: {
-  label: string;
-  value: string;
-  sub?: string;
-  tone?: "default" | "positive" | "warn" | "danger";
-}) {
-  return (
-    <div>
-      <div className="stat-label">{label}</div>
-      <div className={cn(
-        "mt-1 text-xl font-semibold tabular-nums",
-        tone === "positive" && "text-success",
-        tone === "warn" && "text-warning",
-        tone === "danger" && "text-destructive",
-      )}>
-        {value}
-      </div>
-      {sub && <div className="text-xs text-muted-foreground">{sub}</div>}
-    </div>
   );
 }
 

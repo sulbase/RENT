@@ -218,11 +218,16 @@ export interface DashboardSummary {
   units: number;
   occupied: number;
   vacant: number;
+  turnover?: number;
+  unavailable?: number;
   occupancy_rate: number;
   active_leases: number;
   upcoming_move_outs: number;
   month_outstanding: number;
   month_collected: number;
+  prev_month_collected?: number;
+  prev_month_outstanding?: number;
+  monthly_revenue?: { period: string; label: string; billed: number; collected: number }[];
   overdue_total: number;
   overdue_count: number;
   open_work_orders: number;
