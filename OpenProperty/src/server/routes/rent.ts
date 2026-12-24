@@ -24,6 +24,15 @@ import { recordPayment } from "../rent/record-payment";
 import { periodSchema, rentChargeStatusSchema } from "../schemas/common";
 import { parkingChargeAmount } from "../../shared/parking-charge";
 import { clampRentDueDay } from "../../shared/rent-due-day";
+import { MAX_FILE_BYTES, MAX_UPLOAD_REQUEST_BYTES, validateUpload } from "../documents/policy";
+import {
+  askGemini,
+  interpretReceipt,
+  ONE_PAGE_ERROR,
+  parseGeminiReceipt,
+  pdfPageCount,
+  UNREADABLE_ERROR,
+} from "../receipts/read-receipt";
 import { parseJson, parseQuery } from "../validation";
 
 export function mountRentRoutes(app: Hono<AppEnv>) {
@@ -290,6 +299,68 @@ export function mountRentRoutes(app: Hono<AppEnv>) {
     if (!outcome.ok) return c.json({ error: outcome.error }, outcome.status);
     const updated = await get(c, `${chargeSelect("AND c.id = $2")}`, [o, d.charge_id]);
     return c.json({ charge: normalizeRow(updated as Record<string, unknown>) }, 201);
+  });
+
+  app.post("/api/rent-charges/:id/receipt-read", async (c) => {
+    const id = uuidParam(c.req.param("id"));
+    if (!id) return c.json({ error: "Invalid ID" }, 400);
+    const o = orgId(c);
+    const charge = await get(
+      c,
+      "SELECT id FROM rent_charges WHERE id = $1 AND organization_id = $2",
+      [id, o],
+    );
+    if (!charge) return c.json({ error: "Cargo no encontrado" }, 404);
+    const apiKey = c.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) return c.json({ error: UNREADABLE_ERROR }, 503);
+    const declaredLength = Number(c.req.header("content-length") ?? "0");
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_UPLOAD_REQUEST_BYTES) {
+      return c.json({ error: "El comprobante puede pesar como máximo 10 MB" }, 413);
+    }
+    const body = await c.req.parseBody();
+    const file = body.file;
+    if (!(file instanceof File)) return c.json({ error: "Adjunta el comprobante" }, 400);
+    if (file.size > MAX_FILE_BYTES) {
+      return c.json({ error: "El comprobante puede pesar como máximo 10 MB" }, 413);
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const checked = validateUpload({
+      filename: file.name,
+      declaredType: file.type,
+      bytes,
+      size: file.size,
+      kind: "other",
+      isCover: false,
+      maxBytes: MAX_FILE_BYTES,
+      oversizeError: "El comprobante puede pesar como máximo 10 MB",
+    });
+    if (!checked.ok) {
+      return c.json({ error: "Solo se admiten imágenes JPEG, PNG, WebP, GIF o PDF" }, 400);
+    }
+    if (checked.mime === "application/pdf") {
+      const pages = pdfPageCount(bytes);
+      if (pages !== 1) return c.json({ error: ONE_PAGE_ERROR }, 400);
+    }
+    const accounts = await query<{ value: string }>(
+      c,
+      "SELECT value FROM settings WHERE organization_id = $1 AND key = 'bank_account'",
+      [o],
+    );
+    let rawText = "";
+    try {
+      rawText = await askGemini(apiKey, checked.mime, bytes);
+    } catch (err) {
+      console.error("staff receipt read failed", err instanceof Error ? err.message : err);
+      return c.json({ error: UNREADABLE_ERROR }, 502);
+    }
+    const parsed = parseGeminiReceipt(rawText);
+    if (!parsed) return c.json({ error: UNREADABLE_ERROR }, 422);
+    const outcome = interpretReceipt(
+      parsed,
+      accounts.map((row) => row.value),
+    );
+    if (!outcome.ok) return c.json({ error: outcome.error }, 422);
+    return c.json({ draft: outcome.draft });
   });
 
   app.post("/api/payments/:id/void", async (c) => {

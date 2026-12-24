@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, FileText, Loader2, Upload, X } from "lucide-react";
+import { ArrowLeft, Camera, FileText, Loader2, Upload, X } from "lucide-react";
 import { api, apiBlob, apiForm } from "@/api";
+import { compressImageForUpload } from "@/lib/compress-image";
 import { ECUADOR_BANKS } from "../../../shared/ecuador-banks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -413,6 +414,7 @@ function TransferPaymentPage({
   onSent: () => Promise<void>;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const total = charges.reduce((sum, charge) => sum + balanceOf(charge), 0);
   const [amount, setAmount] = useState(() => total.toFixed(2));
   const [paidOn, setPaidOn] = useState(toIsoDate(new Date()));
@@ -460,6 +462,7 @@ function TransferPaymentPage({
     setFieldsOpen(false);
     setLocked({ amount: false, paidOn: false, payerBank: false, receiptNumber: false, reference: false });
     if (fileInputRef.current) fileInputRef.current.value = "";
+    if (cameraInputRef.current) cameraInputRef.current.value = "";
   }
 
   async function onPickFile(next: File | null) {
@@ -468,16 +471,17 @@ function TransferPaymentPage({
       clearFile();
       return;
     }
-    if (next.size > RECEIPT_MAX_BYTES) {
+    const ready = await compressImageForUpload(next);
+    if (ready.size > RECEIPT_MAX_BYTES) {
       setError("El comprobante puede pesar como máximo 10 MB");
       clearFile();
       return;
     }
-    setFile(next);
+    setFile(ready);
     setReading(true);
     try {
       const form = new FormData();
-      form.set("file", next);
+      form.set("file", ready);
       form.set("lease_id", lease.id);
       const draft = await apiForm<{
         manual?: boolean;
@@ -642,10 +646,23 @@ function TransferPaymentPage({
               accept={RECEIPT_ACCEPT}
               onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
             />
+            <input
+              ref={cameraInputRef}
+              id="pay-camera"
+              type="file"
+              className="sr-only"
+              accept="image/*"
+              capture="environment"
+              onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
+            />
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button type="button" variant="secondary" className="gap-2" disabled={reading} onClick={() => fileInputRef.current?.click()}>
+              <Button type="button" variant="secondary" className="gap-2" disabled={reading} onClick={() => cameraInputRef.current?.click()}>
+                <Camera className="size-4" aria-hidden />
+                Tomar foto
+              </Button>
+              <Button type="button" variant="outline" className="gap-2" disabled={reading} onClick={() => fileInputRef.current?.click()}>
                 <Upload className="size-4" aria-hidden />
-                Elegir comprobante
+                Elegir archivo
               </Button>
               {file && (
                 <span className="max-w-[min(100%,14rem)] truncate text-sm text-muted-foreground">{file.name}</span>

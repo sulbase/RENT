@@ -531,9 +531,18 @@ aside.portal-nav .cn-nav-item svg {
 }
 aside.portal-nav .cn-nav-item:hover { background: rgba(255, 255, 255, 0.04); }
 aside.portal-nav .cn-nav-item[data-active] { background: rgba(255, 255, 255, 0.06); }
+aside.portal-nav.admin-drawer {
+  width: min(18rem, 82vw);
+  height: 100dvh;
+  max-height: none;
+  border-bottom: 0;
+  border-right: 1px solid var(--sidebar-border);
+}
 @media (min-width: 768px) {
-  aside.portal-nav {
+  aside.portal-nav,
+  aside.portal-nav.admin-drawer {
     width: 275px;
+    height: auto;
     max-height: none;
     border-bottom: 0;
     border-right: 1px solid var(--sidebar-border);

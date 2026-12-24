@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { Camera, Loader2, Upload } from "lucide-react";
 import { useApp } from "@/context";
-import { api } from "@/api";
+import { api, apiForm } from "@/api";
+import { compressImageForUpload } from "@/lib/compress-image";
 import { formatDate, formatMoney, toIsoDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,7 +35,6 @@ const METHODS: { value: PaymentMethod; label: string }[] = [
   { value: "cash", label: "Efectivo" },
   { value: "check", label: "Cheque" },
   { value: "ach", label: "Transferencia bancaria" },
-  { value: "credit", label: "Tarjeta de crédito" },
   { value: "other", label: "Otro" },
 ];
 
@@ -44,9 +45,10 @@ function releasePagePointer() {
   }, 50);
 }
 
-const METHOD_LABEL: Record<PaymentMethod, string> = Object.fromEntries(
-  METHODS.map((m) => [m.value, m.label]),
-) as Record<PaymentMethod, string>;
+const METHOD_LABEL: Record<PaymentMethod, string> = {
+  ...(Object.fromEntries(METHODS.map((m) => [m.value, m.label])) as Record<PaymentMethod, string>),
+  credit: "Tarjeta de crédito",
+};
 
 export function PaymentDialog({ open, onOpenChange, charge, onSaved }: Props) {
   const app = useApp();
@@ -62,6 +64,11 @@ export function PaymentDialog({ open, onOpenChange, charge, onSaved }: Props) {
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const [readingReceipt, setReadingReceipt] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+  const [receiptName, setReceiptName] = useState<string | null>(null);
+  const receiptFileRef = useRef<HTMLInputElement>(null);
+  const receiptCameraRef = useRef<HTMLInputElement>(null);
   const [history, setHistory] = useState<Payment[]>([]);
 
   useEffect(() => {
@@ -73,6 +80,11 @@ export function PaymentDialog({ open, onOpenChange, charge, onSaved }: Props) {
     setPaidAt(toIsoDate(new Date()));
     setReference("");
     setNotes("");
+    setReadingReceipt(false);
+    setReceiptError(null);
+    setReceiptName(null);
+    if (receiptFileRef.current) receiptFileRef.current.value = "";
+    if (receiptCameraRef.current) receiptCameraRef.current.value = "";
     setConfirming(null);
     setVoidKind("");
     setVoidOther("");
@@ -88,6 +100,49 @@ export function PaymentDialog({ open, onOpenChange, charge, onSaved }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, charge?.id]);
 
+  async function readReceiptFile(rawFile: File | null) {
+    if (!charge || !rawFile) return;
+    setReceiptError(null);
+    setReceiptName(rawFile.name);
+    setReadingReceipt(true);
+    try {
+      const ready = await compressImageForUpload(rawFile);
+      const form = new FormData();
+      form.set("file", ready);
+      const data = await apiForm<{
+        draft: {
+          amount: number | null;
+          paid_on: string | null;
+          payer_bank_name: string | null;
+          receipt_number: string | null;
+          reference: string | null;
+        };
+      }>(`/api/rent-charges/${charge.id}/receipt-read`, form);
+      setMethod("ach");
+      if (data.draft.amount != null && data.draft.amount > 0) {
+        setAmount(String(data.draft.amount));
+      }
+      if (data.draft.paid_on && data.draft.paid_on <= toIsoDate(new Date())) {
+        setPaidAt(data.draft.paid_on);
+      }
+      const refValue = data.draft.receipt_number || data.draft.reference;
+      if (refValue) setReference(refValue);
+      if (data.draft.payer_bank_name) {
+        setNotes((prev) =>
+          prev.trim() ? prev : `Banco: ${data.draft.payer_bank_name}`,
+        );
+      }
+    } catch (err) {
+      setReceiptError(
+        err instanceof Error ? err.message : "No se pudo leer el comprobante. Llénalo a mano.",
+      );
+    } finally {
+      setReadingReceipt(false);
+      if (receiptFileRef.current) receiptFileRef.current.value = "";
+      if (receiptCameraRef.current) receiptCameraRef.current.value = "";
+    }
+  }
+
   async function save() {
     if (!charge) return;
     const a = parseFloat(amount);
@@ -98,7 +153,7 @@ export function PaymentDialog({ open, onOpenChange, charge, onSaved }: Props) {
         charge_id: charge.id,
         amount: a,
         method,
-        reference: reference.trim() || null,
+        reference: method === "cash" ? null : reference.trim() || null,
         notes: notes.trim() || null,
         paid_at: paidAt,
       });
@@ -174,6 +229,64 @@ export function PaymentDialog({ open, onOpenChange, charge, onSaved }: Props) {
         </div>
 
         {remaining > 0 ? <div className="grid gap-3">
+          <div className="rounded-md border border-dashed border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">
+                Comprobante con IA (opcional)
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={receiptCameraRef}
+                  type="file"
+                  className="sr-only"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => void readReceiptFile(e.target.files?.[0] ?? null)}
+                />
+                <input
+                  ref={receiptFileRef}
+                  type="file"
+                  className="sr-only"
+                  accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,.pdf"
+                  onChange={(e) => void readReceiptFile(e.target.files?.[0] ?? null)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="gap-1.5"
+                  disabled={readingReceipt}
+                  onClick={() => receiptCameraRef.current?.click()}
+                >
+                  <Camera className="size-3.5" aria-hidden />
+                  Tomar foto
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  disabled={readingReceipt}
+                  onClick={() => receiptFileRef.current?.click()}
+                >
+                  <Upload className="size-3.5" aria-hidden />
+                  Imagen o PDF
+                </Button>
+              </div>
+            </div>
+            {readingReceipt ? (
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                Leyendo comprobante…
+              </p>
+            ) : receiptError ? (
+              <p className="mt-2 text-xs text-destructive">{receiptError}</p>
+            ) : receiptName ? (
+              <p className="mt-2 truncate text-xs text-muted-foreground">
+                Leído: {receiptName} (puedes editar los campos abajo)
+              </p>
+            ) : null}
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label htmlFor="pay-amount">Importe</Label>
@@ -192,9 +305,17 @@ export function PaymentDialog({ open, onOpenChange, charge, onSaved }: Props) {
               <Input
                 id="pay-date"
                 type="date"
+                className="cursor-pointer"
                 value={paidAt}
                 max={todayIso}
                 onChange={(e) => setPaidAt(e.target.value)}
+                onClick={(e) => {
+                  try {
+                    e.currentTarget.showPicker?.();
+                  } catch {
+                    // Algunos navegadores bloquean showPicker fuera de un gesto directo.
+                  }
+                }}
               />
               {paidAtFuture ? (
                 <p className="mt-1 text-xs text-destructive">La fecha no puede ser posterior a hoy.</p>
@@ -202,24 +323,33 @@ export function PaymentDialog({ open, onOpenChange, charge, onSaved }: Props) {
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div className={method === "cash" ? "col-span-2" : ""}>
               <Label>Método</Label>
-              <Select value={method} onValueChange={(v) => setMethod(v as PaymentMethod)}>
+              <Select
+                value={method}
+                onValueChange={(v) => {
+                  const next = v as PaymentMethod;
+                  setMethod(next);
+                  if (next === "cash") setReference("");
+                }}
+              >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {METHODS.map((m) => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
-            <div>
-              <Label htmlFor="pay-ref">Referencia</Label>
-              <Input
-                id="pay-ref"
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-                placeholder="N.º de cheque, folio de transferencia"
-              />
-            </div>
+            {method !== "cash" && (
+              <div>
+                <Label htmlFor="pay-ref">Referencia</Label>
+                <Input
+                  id="pay-ref"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                  placeholder="N.º de cheque, folio de transferencia"
+                />
+              </div>
+            )}
           </div>
           <div>
             <Label htmlFor="pay-notes">Notas</Label>
