@@ -142,7 +142,7 @@ describe("propertyQuotaAllows", () => {
 
 describe("orgQuotaAllows", () => {
   it("blocks the next file past the organization cap", () => {
-    expect(orgQuotaAllows({ fileCount: 500, totalBytes: 0, nextSize: 10 }).ok).toBe(false);
+    expect(orgQuotaAllows({ fileCount: 1500, totalBytes: 0, nextSize: 10 }).ok).toBe(false);
     expect(orgQuotaAllows({ fileCount: 0, totalBytes: 500 * 1024 * 1024 - 5, nextSize: 10 }).ok).toBe(
       false,
     );

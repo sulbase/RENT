@@ -33,7 +33,7 @@ export const PROPERTY_STORAGE_LIMIT =
   "Los archivos de esta propiedad no pueden superar 120 MB en total";
 /** Multipart overhead above the default file cap. Property uploads use their own ceiling. */
 export const MAX_UPLOAD_REQUEST_BYTES = MAX_FILE_BYTES + 1024 * 1024;
-export const MAX_ORG_FILES = 500;
+export const MAX_ORG_FILES = 1500;
 export const MAX_ORG_BYTES = 500 * 1024 * 1024;
 
 const MIME_BY_EXT: Record<string, string> = {
